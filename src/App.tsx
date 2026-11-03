@@ -25,6 +25,7 @@ import AuthAdminPage from "./pages/admin/AuthAdminPage.tsx";
 import AuthHealthPage from "./pages/admin/AuthHealthPage.tsx";
 import WebhooksAdminPage from "./pages/admin/WebhooksAdminPage.tsx";
 import AppsAdminPage from "./pages/admin/AppsAdminPage.tsx";
+import IntegrationGuidePage from "./pages/admin/IntegrationGuidePage.tsx";
 import AuditAdminPage from "./pages/admin/AuditAdminPage.tsx";
 import ApiGatewayPage from "./pages/admin/ApiGatewayPage.tsx";
 import DatabasePage from "./pages/admin/DatabasePage.tsx";
