@@ -25,7 +25,9 @@
 
   var base = window.AZ_AUTH_CONFIG || {};
   function attr(name, fallback) {
+    var camel = name.replace(/-([a-z])/g, function (m, c) { return c.toUpperCase(); });
     if (base[name] != null && base[name] !== "") return base[name];
+    if (base[camel] != null && base[camel] !== "") return base[camel];
     var v = script && script.getAttribute("data-" + name);
     return v || fallback;
   }
