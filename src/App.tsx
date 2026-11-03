@@ -67,6 +67,7 @@ const App = () => (
                 <Route path="settings" element={<AuthHealthPage />} />
                 <Route path="webhooks" element={<WebhooksAdminPage />} />
                 <Route path="apps" element={<AppsAdminPage />} />
+                <Route path="integration" element={<IntegrationGuidePage />} />
                 <Route path="audit" element={<AuditAdminPage />} />
                 <Route path="api" element={<ApiGatewayPage />} />
                 <Route path="database" element={<DatabasePage />} />

@@ -1,6 +1,6 @@
 import { NavLink, Outlet, Link, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { Shield, Webhook, LayoutGrid, LogOut, ArrowLeft, ArrowRight, Boxes, ScrollText, Plug, Database, Users, Activity, KeyRound } from "lucide-react";
+import { Shield, Webhook, LayoutGrid, LogOut, ArrowLeft, ArrowRight, Boxes, ScrollText, Plug, Database, Users, Activity, KeyRound, BookOpen } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { cn } from "@/lib/utils";
@@ -38,6 +38,7 @@ const AdminLayout = () => {
     { to: "/admin/settings", icon: Activity, label: "صحة مزوّدي المصادقة" },
     { to: "/admin/users", icon: Users, label: "المستخدمون والصلاحيات" },
     { to: "/admin/apps", icon: Boxes, label: "ربط الأنظمة" },
+    { to: "/admin/integration", icon: BookOpen, label: "دليل ربط التطبيقات" },
     { to: "/admin/tokens", icon: KeyRound, label: "مفاتيح الرموز والربط" },
     { to: "/admin/audit", icon: ScrollText, label: "سجل التدقيق" },
     { to: "/admin/api", icon: Plug, label: "بوابة API" },
