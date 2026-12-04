@@ -1,1 +1,4 @@
 project_id = "bxuhcbfdoaflsgbxiqei"
+
+[functions.elevenlabs-auth-tools]
+verify_jwt = false
