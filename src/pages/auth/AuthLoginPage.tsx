@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Mail, ArrowLeft, ArrowRight, Shield, Loader2, Lock, Sparkles, Smartphone } from "lucide-react";
+import { Mail, ArrowLeft, ArrowRight, Shield, Loader2, Lock, Sparkles, Smartphone, Github } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -46,6 +46,7 @@ const AuthLoginPage = () => {
   const [googleLoading, setGoogleLoading] = useState(false);
   const [azureLoading, setAzureLoading] = useState(false);
   const [facebookLoading, setFacebookLoading] = useState(false);
+  const [githubLoading, setGithubLoading] = useState(false);
   const [tab, setTab] = useState("email");
   const [targetApp, setTargetApp] = useState<string | null>(null);
   const Arrow = dir === "rtl" ? ArrowRight : ArrowLeft;
@@ -238,7 +239,7 @@ const AuthLoginPage = () => {
             </div>
 
             {/* Social row */}
-            <div className="grid grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-5 gap-2.5">
               <Button
                 type="button"
                 variant="outline"
@@ -286,6 +287,9 @@ const AuthLoginPage = () => {
                 title="Facebook"
               >
                 {facebookLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <FacebookIcon />}
+              </Button>
+              <Button type="button" variant="outline" title="GitHub" aria-label="GitHub" disabled={githubLoading} className="h-12 rounded-xl border-2" onClick={async () => { setGithubLoading(true); try { if (!(await signInWithProvider("github"))) setGithubLoading(false); } catch { setGithubLoading(false); toast.error("GitHub login failed"); } }}>
+                {githubLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Github className="w-5 h-5" />}
               </Button>
               <Button
                 type="button"
