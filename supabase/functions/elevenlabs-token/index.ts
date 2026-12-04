@@ -8,16 +8,18 @@ const corsHeaders = {
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!
 
-const AGENT_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/
+const AGENT_ID_RE = /^agent_[a-zA-Z0-9_-]{1,64}$/
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
 
+  if (req.method !== 'POST') return new Response(null, { status: 405, headers: { ...corsHeaders, Allow: 'POST, OPTIONS' } })
   const ELEVENLABS_API_KEY = Deno.env.get('ELEVENLABS_API_KEY')
-  if (!ELEVENLABS_API_KEY) {
-    console.error('ELEVENLABS_API_KEY not configured')
+  const configuredAgentId = Deno.env.get('ELEVENLABS_AGENT_ID')
+  if (!ELEVENLABS_API_KEY || !configuredAgentId || !AGENT_ID_RE.test(configuredAgentId)) {
+    console.error('ElevenLabs server configuration missing or invalid')
     return new Response(JSON.stringify({ error: 'Service unavailable' }), {
       status: 500,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -48,8 +50,8 @@ Deno.serve(async (req) => {
   try {
     const { agentId } = await req.json().catch(() => ({}))
 
-    const rawId = typeof agentId === 'string' && agentId.length > 0 ? agentId : 'default'
-    if (!AGENT_ID_RE.test(rawId)) {
+    const rawId = configuredAgentId
+    if (agentId !== undefined && agentId !== configuredAgentId) {
       return new Response(JSON.stringify({ error: 'invalid agentId' }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -62,8 +64,7 @@ Deno.serve(async (req) => {
     )
 
     if (!response.ok) {
-      const errorText = await response.text()
-      console.error(`ElevenLabs API error [${response.status}]: ${errorText}`)
+      console.error(`ElevenLabs API error [${response.status}]`)
       return new Response(JSON.stringify({ error: 'ElevenLabs service error' }), {
         status: 502,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -71,9 +72,12 @@ Deno.serve(async (req) => {
     }
 
     const { signed_url } = await response.json()
+    if (typeof signed_url !== 'string' || !signed_url.startsWith('wss://')) {
+      return new Response(JSON.stringify({ error: 'Invalid ElevenLabs response' }), { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    }
 
     return new Response(JSON.stringify({ signed_url }), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
     })
   } catch (error) {
     console.error('ElevenLabs token error:', error)
