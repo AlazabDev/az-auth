@@ -6,6 +6,7 @@ export type OAuthProvider = "google" | "facebook" | "azure" | "github";
 
 const OPTIONS: Record<OAuthProvider, { scopes?: string; label: string }> = {
   google: { label: "Google" },
+  github: { label: "GitHub", scopes: "user:email" },
   facebook: { scopes: "email public_profile", label: "Facebook" },
   // Entra: tenant is restricted to Alazab staff via the Azure Tenant URL in Supabase settings.
   azure: { scopes: "email openid profile", label: "Microsoft Entra" },
