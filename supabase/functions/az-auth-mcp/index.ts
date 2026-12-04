@@ -1,255 +1,98 @@
-import { createClient } from 'npm:@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.110.8'
 
-// ترويسات CORS يدوية للمشروع
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+const url = Deno.env.get('SUPABASE_URL')!
+const anon = Deno.env.get('SUPABASE_ANON_KEY')!
+const service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+const secret = Deno.env.get('ELEVENLABS_WEBHOOK_SECRET')
+const mcpSecret = Deno.env.get('MCP_SECRET_TOKEN')
+const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } })
+const auth = createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false } })
+const names = ['check_account','send_magic_link','send_auth_otp','recover_account','get_user_identity','get_account_status','auth_support','audit_event'] as const
+const definitions = names.map(name => ({
+  name,
+  description: ({
+    check_account: 'Verify the current authenticated account without disclosing existence to unverified callers.',
+    send_magic_link: 'Request a login email for an existing account. Never returns the link.',
+    send_auth_otp: 'Request an email or WhatsApp OTP. Never returns the code.',
+    recover_account: 'Request a password reset email. Does not automatically remove administrative bans.',
+    get_user_identity: 'Resolve the verified user internally without returning their identifier to the agent.',
+    get_account_status: 'Inspect the verified current account only.',
+    auth_support: 'Provide safe guidance for a login failure.',
+    audit_event: 'Record a support event without storing credentials.'
+  })[name],
+  inputSchema: {type:'object', properties: name === 'send_auth_otp' ? {target:{type:'string'},channel:{type:'string',enum:['email','whatsapp']}} : ['send_magic_link','recover_account'].includes(name) ? {target:{type:'string'}} : name === 'auth_support' ? {reason:{type:'string',enum:['invalid_credentials','unconfirmed','provider_disabled','mfa','other']}} : {}, additionalProperties:false}
+}))
+const headers = {'Content-Type':'application/json','Cache-Control':'no-store'}
+const json = (body:unknown,status=200) => new Response(JSON.stringify(body),{status,headers})
+async function equal(a:string,b:string) {
+  const enc=new TextEncoder()
+  const [x,y]=await Promise.all([a,b].map(v=>crypto.subtle.digest('SHA-256',enc.encode(v))))
+  return new Uint8Array(x).reduce((d,v,i)=>d|(v^new Uint8Array(y)[i]),0)===0
 }
-
-const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-const MCP_SECRET_TOKEN = Deno.env.get('MCP_SECRET_TOKEN') // لحماية استدعاء الأدوات من خارج المنظومة
-
-// 1. تعريف الأدوات المتاحة لوكيل az-agent-auth (Schema)
-const TOOLS_DEFINITIONS = [
-  {
-    name: 'check_account',
-    description: 'فحص حالة حساب المستخدم بالبريد الإلكتروني أو رقم الهاتف لمعرفة وجوده وحالته ومزودي الدخول المربوطين.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        identifier: { type: 'string', description: 'البريد الإلكتروني أو رقم الهاتف بالصيغة الدولية (+20...)' },
-      },
-      required: ['identifier'],
-    },
-  },
-  {
-    name: 'send_auth_otp',
-    description: 'إرسال رمز تحقق OTP إلى بريد المستخدم أو عبر تطبيق واتساب.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        target: { type: 'string', description: 'البريد الإلكتروني أو رقم الهاتف' },
-        channel: { type: 'string', enum: ['email', 'whatsapp'], description: 'قناة الإرسال' },
-      },
-      required: ['target', 'channel'],
-    },
-  },
-  {
-    name: 'create_auth_conflict',
-    description: 'تسجيل حالة تعارض في الهوية (مثلاً بريد موجود مسبقاً بدخول Google مختلف) لتحويلها للدعم الفني.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        email: { type: 'string', description: 'بريد المستخدم' },
-        conflict_type: { type: 'string', description: 'نوع التعارض (google_mismatch, phone_duplicate, etc.)' },
-        details: { type: 'string', description: 'تفاصيل الحالة وسياق المشكلة' },
-      },
-      required: ['email', 'conflict_type'],
-    },
-  },
-  {
-    name: 'open_support_ticket',
-    description: 'فتح تذكرة دعم فني خاصة بمشاكل المصادقة والدخول عند تعذر الحل التلقائي.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        user_identifier: { type: 'string', description: 'البريد أو الهاتف' },
-        subject: { type: 'string', description: 'عنوان المشكلة' },
-        description: { type: 'string', description: 'شرح المشكلة وتفاصيل التدقيق' },
-        priority: { type: 'string', enum: ['low', 'normal', 'high', 'urgent'], default: 'normal' },
-      },
-      required: ['user_identifier', 'subject', 'description'],
-    },
-  },
-  {
-    name: 'get_allowed_apps',
-    description: 'استعلام قائمة التطبيقات المصرح للمستخدم بالوصول إليها (UberFix، بوابة العملاء، الأرشيف، إلخ).',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        user_id: { type: 'string', description: 'معرف المستخدم UUID' },
-      },
-      required: ['user_id'],
-    },
-  },
-]
-
-// 2. معالجة تنفيذ الأدوات (Tool Execution)
-async function executeTool(name: string, args: any) {
-  const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
-
-  switch (name) {
-    case 'check_account': {
-      const isEmail = args.identifier.includes('@')
-      const query = admin.from('profiles').select('id, email, phone, role, full_name, status')
-      const { data, error } = isEmail 
-        ? await query.eq('email', args.identifier).maybeSingle()
-        : await query.eq('phone', args.identifier).maybeSingle()
-
-      if (error) return { status: 'error', message: error.message }
-      if (!data) return { exists: false, message: 'لا يوجد حساب مسجل بهذه البيانات في النظام' }
-
-      return {
-        exists: true,
-        user_id: data.id,
-        role: data.role || 'Guest',
-        status: data.status || 'active',
-        has_phone: !!data.phone,
-        has_email: !!data.email,
-      }
-    }
-
-    case 'send_auth_otp': {
-      const { target, channel } = args
-      if (channel === 'email') {
-        const { error } = await admin.auth.signInWithOtp({
-          email: target,
-          options: { shouldCreateUser: false },
-        })
-        if (error) return { success: false, error: error.message }
-        return { success: true, message: 'تم إرسال رمز التحقق للبريد الإلكتروني بنجاح' }
-      } else {
-        const { error } = await admin.auth.signInWithOtp({
-          phone: target,
-          options: { channel: 'whatsapp', shouldCreateUser: false },
-        })
-        if (error) return { success: false, error: error.message }
-        return { success: true, message: 'تم إرسال رمز التحقق عبر واتساب بنجاح' }
-      }
-    }
-
-    case 'create_auth_conflict': {
-      // تسجيل التعارض في جدول التدقيق الأمني
-      const { data, error } = await admin.from('audit_logs').insert({
-        action: 'auth_conflict_detected',
-        user_email: args.email,
-        details: { type: args.conflict_type, notes: args.details },
-        severity: 'warning',
-      }).select().single()
-
-      if (error) return { success: false, error: error.message }
-      return { success: true, conflict_id: data.id, message: 'تم تسجيل حالة التعارض بنجاح' }
-    }
-
-    case 'open_support_ticket': {
-      // فتح تذكرة دعم للمصادقة
-      const { data, error } = await admin.from('support_tickets').insert({
-        requester: args.user_identifier,
-        subject: args.subject,
-        body: args.description,
-        priority: args.priority || 'normal',
-        category: 'authentication',
-      }).select().single()
-
-      if (error) return { success: false, error: error.message }
-      return { success: true, ticket_id: data?.id, message: 'تم فتح التذكرة بنجاح' }
-    }
-
-    case 'get_allowed_apps': {
-      // جلب التطبيقات المتاحة (SSO Apps)
-      const { data, error } = await admin.from('sso_apps').select('name, app_id, base_url, is_active')
-      if (error) return { success: false, error: error.message }
-      return { success: true, apps: data }
-    }
-
-    default:
-      throw new Error(`Tool not found: ${name}`)
-  }
+const email = (v:unknown) => typeof v==='string' && v.length<=254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)
+const phone = (v:unknown) => typeof v==='string' && /^\+[1-9]\d{7,14}$/.test(v)
+async function audit(name:string,status:string,actor?:string) {
+  const {error}=await admin.from('adp_security_events').insert({category:'authentication',event_type:'agent_'+name,status,actor_id:actor||null,detail:{source:'az-auth-mcp'}})
+  if(error) throw new Error('Audit unavailable')
 }
-
-// 3. خدمة الـ HTTP و JSON-RPC 2.0 (MCP Protocol)
-Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders })
-  }
-
-  // التحقق الأمني الاختياري للـ MCP Token
-  if (MCP_SECRET_TOKEN) {
-    const authHeader = req.headers.get('Authorization')
-    if (authHeader !== `Bearer ${MCP_SECRET_TOKEN}`) {
-      return new Response(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: 'Unauthorized' } }), {
-        status: 401,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-  }
-
-  // GET: معلومات الخادم والأدوات المتاحة
-  if (req.method === 'GET') {
-    return new Response(JSON.stringify({
-      server: 'az-auth-mcp',
-      version: '1.0.0',
-      protocol: 'mcp-jsonrpc-2.0',
-      tools: TOOLS_DEFINITIONS.map(t => t.name),
-    }), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
-  }
-
-  // POST: معالجة رسائل بروتوكول MCP (JSON-RPC)
+Deno.serve(async req=>{
+  if(req.method!=='POST') return json({error:'Method not allowed'},405)
+  const bearer=req.headers.get('authorization')?.replace(/^Bearer /i,'')||''
+  const webhook=req.headers.get('x-webhook-secret')||''
+  const allowed=(!!secret && !!webhook && await equal(webhook,secret)) || (!!mcpSecret && !!bearer && await equal(bearer,mcpSecret))
+  if(!allowed) return json({error:'Unauthorized'},401)
+  if(Number(req.headers.get('content-length')||0)>16384) return json({error:'Payload too large'},413)
+  let body
+  try {const raw=await req.text();if(raw.length>16384)return json({error:'Payload too large'},413);body=JSON.parse(raw)}catch{return json({error:'Invalid JSON'},400)}
+  if(!body||typeof body!=='object'||Array.isArray(body))return json({error:'Invalid request'},400)
+  const rpc=body.jsonrpc==='2.0'
+  if(rpc&&body.method==='initialize')return json({jsonrpc:'2.0',id:body.id,result:{protocolVersion:'2025-03-26',capabilities:{tools:{}},serverInfo:{name:'az-auth-mcp',version:'2.0.0'}}})
+  if(rpc&&body.method==='notifications/initialized')return new Response(null,{status:202})
+  if(rpc&&body.method==='tools/list')return json({jsonrpc:'2.0',id:body.id,result:{tools:definitions}})
+  const name=rpc?body.params?.name:body.tool
+  const args=rpc?body.params?.arguments||{}:body.arguments||{}
+  if(!names.includes(name))return json({error:'Unknown tool'},400)
+  if(!args||typeof args!=='object'||Array.isArray(args))return json({error:'Invalid arguments'},400)
+  // User token is supplied only by trusted transport, never by model arguments.
+  const userToken=req.headers.get('x-user-access-token')
+  const verified=userToken?(await auth.auth.getUser(userToken)).data.user:null
+  const actor=verified?.id
+  let result:Record<string,unknown>={}
+  let status='success'
   try {
-    const body = await req.json()
-    const { jsonrpc, id, method, params } = body
-
-    // 1) طلب سرد الأدوات tools/list
-    if (method === 'tools/list') {
-      return new Response(JSON.stringify({
-        jsonrpc: '2.0',
-        id,
-        result: { tools: TOOLS_DEFINITIONS },
-      }), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-
-    // 2) طلب تنفيذ أداة tools/call
-    if (method === 'tools/call') {
-      const { name, arguments: toolArgs } = params || {}
-      try {
-        const toolResult = await executeTool(name, toolArgs || {})
-        return new Response(JSON.stringify({
-          jsonrpc: '2.0',
-          id,
-          result: {
-            content: [{ type: 'text', text: JSON.stringify(toolResult, null, 2) }],
-            isError: false,
-          },
-        }), {
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        })
-      } catch (toolErr: any) {
-        return new Response(JSON.stringify({
-          jsonrpc: '2.0',
-          id,
-          result: {
-            content: [{ type: 'text', text: toolErr.message || 'Execution error' }],
-            isError: true,
-          },
-        }), {
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        })
+    await audit(name,'requested',actor)
+    switch(name){
+      case 'check_account':
+        result={verified:!!verified,message:verified?'Identity verified.':'Continue verification in the secure login interface.'};break
+      case 'get_user_identity':
+        result={verified:!!verified,message:verified?'Identity resolved internally.':'Verification required.'};break
+      case 'get_account_status':
+        result=verified?{verified:true,email_confirmed:!!verified.email_confirmed_at,phone_confirmed:!!verified.phone_confirmed_at,last_sign_in_at:verified.last_sign_in_at||null,mfa_enrolled:!!verified.factors?.some(f=>f.status==='verified')}:{verified:false,message:'Verification required.'};break
+      case 'send_magic_link':
+      case 'recover_account':
+      case 'send_auth_otp': {
+        const target=args.target
+        // Require ownership before agent-initiated delivery; unauthenticated users use the public Auth UI.
+        if(!verified || (target!==verified.email && target!==verified.phone)){
+          result={message:'Continue in the secure login or recovery interface.'};status='verification_required';break
+        }
+        let error
+        if(name==='recover_account'&&email(target))({error}=await auth.auth.resetPasswordForEmail(target,{redirectTo:'https://auth.alazab.com/auth/reset-password'}))
+        else if(name==='send_magic_link'&&email(target))({error}=await auth.auth.signInWithOtp({email:target,options:{shouldCreateUser:false,emailRedirectTo:'https://auth.alazab.com/auth/success'}}))
+        else if(name==='send_auth_otp'&&args.channel==='email'&&email(target))({error}=await auth.auth.signInWithOtp({email:target,options:{shouldCreateUser:false}}))
+        else if(name==='send_auth_otp'&&args.channel==='whatsapp'&&phone(target))({error}=await auth.auth.signInWithOtp({phone:target,options:{channel:'whatsapp',shouldCreateUser:false}}))
+        else {result={message:'Invalid delivery channel.'};status='invalid';break}
+        status=error?'delivery_failed':'success'
+        result={message:'If delivery is available, check your registered channel.'}
+        break
       }
+      case 'auth_support':
+        result={message:({invalid_credentials:'Use the secure password reset or OTP page.',unconfirmed:'Complete verification using your registered channel.',provider_disabled:'Select another enabled login provider.',mfa:'Complete MFA or contact authorized support.',other:'Contact authorized support.'} as Record<string,string>)[String(args.reason)]||'Contact authorized support.'};break
+      case 'audit_event':result={recorded:true};break
     }
-
-    // طريقة غير مدعومة
-    return new Response(JSON.stringify({
-      jsonrpc: '2.0',
-      id,
-      error: { code: -32601, message: 'Method not found' },
-    }), {
-      status: 404,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
-
-  } catch (err: any) {
-    return new Response(JSON.stringify({
-      jsonrpc: '2.0',
-      error: { code: -32700, message: 'Parse error', data: err.message },
-    }), {
-      status: 400,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    await audit(name,status,actor)
+    return json(rpc?{jsonrpc:'2.0',id:body.id,result:{content:[{type:'text',text:JSON.stringify(result)}],isError:false}}:result)
+  }catch{
+    return json({error:'Request could not be completed'},503)
   }
 })
