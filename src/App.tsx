@@ -24,9 +24,11 @@ import AuthAdminPage from "./pages/admin/AuthAdminPage.tsx";
 import AuthHealthPage from "./pages/admin/AuthHealthPage.tsx";
 import WebhooksAdminPage from "./pages/admin/WebhooksAdminPage.tsx";
 import AppsAdminPage from "./pages/admin/AppsAdminPage.tsx";
+import IntegrationGuidePage from "./pages/admin/IntegrationGuidePage.tsx";
 import AuditAdminPage from "./pages/admin/AuditAdminPage.tsx";
 import ApiGatewayPage from "./pages/admin/ApiGatewayPage.tsx";
 import DatabasePage from "./pages/admin/DatabasePage.tsx";
+import TokensAdminPage from "./pages/admin/TokensAdminPage.tsx";
 import UsersAdminPage from "./pages/admin/UsersAdminPage.tsx";
 import PortalRefreshPage from "./pages/portal/RefreshPage.tsx";
 import NotFound from "./pages/NotFound.tsx";
@@ -65,16 +67,17 @@ const App = () => (
               <Route path="/reset-password" element={<ResetPasswordPage />} />
               <Route path="/portal/refresh" element={<PortalRefreshPage />} />
               <Route path="/admin" element={<AdminLayout />}>
-
                 <Route index element={<AdminOverviewPage />} />
                 <Route path="auth" element={<AuthAdminPage />} />
                 <Route path="settings" element={<AuthHealthPage />} />
                 <Route path="webhooks" element={<WebhooksAdminPage />} />
                 <Route path="apps" element={<AppsAdminPage />} />
+                <Route path="integration" element={<IntegrationGuidePage />} />
                 <Route path="audit" element={<AuditAdminPage />} />
                 <Route path="api" element={<ApiGatewayPage />} />
                 <Route path="database" element={<DatabasePage />} />
                 <Route path="users" element={<UsersAdminPage />} />
+                <Route path="tokens" element={<TokensAdminPage />} />
               </Route>
               {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
               <Route path="*" element={<NotFound />} />

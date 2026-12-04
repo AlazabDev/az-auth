@@ -10,6 +10,7 @@ const OPTIONS: Record<OAuthProvider, { scopes?: string; label: string }> = {
   facebook: { scopes: "email public_profile", label: "Facebook" },
   // Entra: tenant is restricted to Alazab staff via the Azure Tenant URL in Supabase settings.
   azure: { scopes: "email openid profile", label: "Microsoft Entra" },
+  github: { label: "GitHub" },
 };
 
 export async function signInWithProvider(provider: OAuthProvider): Promise<boolean> {
