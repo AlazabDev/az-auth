@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { 
-  AGENT_NAME, AGENT_VERSION, normalizeTarget, requestedOtp, 
+  AGENT_NAME, AGENT_VERSION, canUseAgentChat, normalizeTarget, requestedOtp,
   targetWasProvided, validateMessages, type OtpTarget 
 } from './policy.ts'
 
@@ -93,9 +93,8 @@ Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   
   if (req.method === 'GET' || req.method === 'HEAD') {
-    const key = await getEffectiveFoundryKey()
     return json({ 
-      status: key ? 'configured' : 'unconfigured', 
+      status: 'available',
       agent: AGENT_NAME, 
       version: AGENT_VERSION, 
       standalone_otp: true 
@@ -128,6 +127,19 @@ Deno.serve(async req => {
     const directOtp = requestedOtp(lastUserMessage)
     if (directOtp) return await sendOtp(directOtp, body.captchaToken)
 
+    const authorization = req.headers.get('Authorization') ?? ''
+    const token = authorization.toLowerCase().startsWith('bearer ')
+      ? authorization.slice(7).trim()
+      : ''
+    if (!token || token === SUPABASE_ANON_KEY) {
+      return json({ error: 'تحقق من بريدك أو هاتفك من نموذج الرمز أدناه قبل بدء المحادثة.', code: 'CHAT_AUTH_REQUIRED' }, 401)
+    }
+
+    const { data: authData, error: authError } = await client().auth.getUser(token)
+    if (authError || !canUseAgentChat(authData.user)) {
+      return json({ error: 'تحقق من بريدك أو هاتفك من نموذج الرمز أدناه قبل بدء المحادثة.', code: 'CHAT_AUTH_REQUIRED' }, 401)
+    }
+
     const apiKey = await getEffectiveFoundryKey()
     if (!apiKey) {
       return json({ 
@@ -136,17 +148,9 @@ Deno.serve(async req => {
       }, 503)
     }
 
-    // 3. التحقق من جلسة المستخدم الحالية
-    const token = req.headers.get('Authorization')?.replace(/^Bearer /, '')
-    let verified = false
-    if (token && token !== SUPABASE_ANON_KEY) {
-      const { data, error } = await client().auth.getUser(token)
-      if (!error && data.user && !data.user.is_anonymous) verified = true
-    }
-
     const systemInstruction = `أنت وكيل az-agent-auth الرسمي لبوابة مصادقة العزب (auth.alazab.com).
 أجب بلغة المستخدم بدقة واختصار لمساعدته في استعادة الحساب والدخول وتخطي المشاكل.
-حالة هوية المستخدم الحالية: ${verified ? 'موثّق بالفعل.' : 'غير موثّق حتى الآن.'}
+حالة هوية المستخدم الحالية: موثّق بالفعل.
 عندما يحتاج المستخدم رمز دخول أو تحقق، اطلب منه تزويدك ببريده الإلكتروني أو رقم الواتساب الدولي (+).
 وعند تزويدك بالبيانات، اكتب السطر التالي حصراً: <<SEND_OTP:{"email":"عنوان_البريد"}>> أو <<SEND_OTP:{"phone":"+الرقم","channel":"whatsapp"}>>.
 لا تخترع رموز تحقق من عندك إطلاقاً.`
@@ -200,7 +204,7 @@ Deno.serve(async req => {
       }
     }
 
-    return json({ reply: reply.replace(/<<SEND_OTP:[\s\S]*?>>/g, '').trim(), verified, agent: AGENT_NAME })
+    return json({ reply: reply.replace(/<<SEND_OTP:[\s\S]*?>>/g, '').trim(), verified: true, agent: AGENT_NAME })
   } catch (err) {
     console.error('Chat endpoint exception:', err)
     return json({ error: 'حدث خطأ في معالجة طلب المحادثة.', code: 'INTERNAL_ERROR' }, 500)

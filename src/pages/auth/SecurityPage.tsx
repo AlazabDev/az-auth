@@ -6,12 +6,10 @@ import {
   Smartphone, Clock, KeyRound, AlertTriangle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { supabase } from "@/integrations/supabase/client";
 import type { User as SupaUser } from "@supabase/supabase-js";
 import { fetchMyAuthAudit, logAuthEvent, type AuthAuditRow } from "@/lib/audit";
-import { getMfaPrefs, setMfaEnabled } from "@/lib/mfa";
 import { toast } from "sonner";
 
 const eventLabels: Record<string, { ar: string; en: string }> = {
@@ -35,8 +33,6 @@ const SecurityPage = () => {
 
   const [user, setUser] = useState<SupaUser | null>(null);
   const [loading, setLoading] = useState(true);
-  const [mfa, setMfa] = useState(true);
-  const [savingMfa, setSavingMfa] = useState(false);
   const [events, setEvents] = useState<AuthAuditRow[]>([]);
   const [revoking, setRevoking] = useState<"others" | "all" | null>(null);
 
@@ -48,26 +44,10 @@ const SecurityPage = () => {
         return;
       }
       setUser(u);
-      const [prefs, log] = await Promise.all([getMfaPrefs(u.id), fetchMyAuthAudit(u.id, 30).catch(() => [])]);
-      setMfa(prefs.email_otp_required);
-      setEvents(log);
+      setEvents(await fetchMyAuthAudit(u.id, 30).catch(() => []));
       setLoading(false);
     })();
   }, [navigate]);
-
-  const toggleMfa = async (value: boolean) => {
-    if (!user) return;
-    setSavingMfa(true);
-    try {
-      await setMfaEnabled(user.id, value);
-      setMfa(value);
-      toast.success(ar ? "تم حفظ إعداد التحقق الثنائي" : "2FA preference saved");
-    } catch {
-      toast.error(ar ? "تعذر حفظ الإعداد" : "Could not save preference");
-    } finally {
-      setSavingMfa(false);
-    }
-  };
 
   const revoke = async (scope: "others" | "global") => {
     setRevoking(scope === "others" ? "others" : "all");
@@ -129,12 +109,15 @@ const SecurityPage = () => {
                 <h2 className="font-heading font-bold text-lg">{ar ? "التحقق الثنائي (Email OTP)" : "Two-factor (Email OTP)"}</h2>
                 <p className="text-sm text-muted-foreground mt-1">
                   {ar
-                    ? "عند تفعيله يُطلب رمز تحقق يُرسل لبريدك بعد كل تسجيل دخول بكلمة مرور."
-                    : "When enabled, a one-time code is emailed after every password sign-in."}
+                    ? "يُطلب رمز تحقق إلى بريدك بعد كل تسجيل دخول بكلمة مرور، ولا يمكن تعطيل هذا الإجراء."
+                    : "A one-time email code is required after every password sign-in and cannot be disabled."}
                 </p>
               </div>
             </div>
-            <Switch checked={mfa} disabled={savingMfa} onCheckedChange={toggleMfa} />
+            <span className="shrink-0 inline-flex items-center gap-1.5 text-sm font-semibold text-primary">
+              <ShieldCheck className="w-4 h-4" />
+              {ar ? "إلزامي" : "Required"}
+            </span>
           </div>
           <div className="flex items-center gap-2 text-xs text-muted-foreground border-t border-border/50 pt-3">
             <KeyRound className="w-3.5 h-3.5" />

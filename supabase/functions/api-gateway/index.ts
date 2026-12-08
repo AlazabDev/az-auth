@@ -194,34 +194,14 @@ async function handle(req: Request, path: string, requestId: string): Promise<Re
         return fail("invalid_credentials", "Invalid email or password", requestId, 401);
       }
 
-      const { data: mfa } = await admin
-        .from("adp_user_mfa")
-        .select("email_otp_required")
-        .eq("user_id", data.user.id)
-        .maybeSingle();
-      const mfaRequired = mfa?.email_otp_required ?? false;
-
-      if (mfaRequired) {
-        await anon.auth.signOut();
-        await anon.auth.signInWithOtp({ email });
-        await audit("otp_requested", "success", email, "2FA step-up code sent", req);
-        return ok({ mfa_required: true, next: "/v1/auth/otp/verify", email }, requestId);
+      await anon.auth.signOut();
+      const { error: otpError } = await anon.auth.signInWithOtp({ email });
+      if (otpError) {
+        await audit("otp_requested", "failure", email, "Required 2FA step-up code could not be sent", req);
+        return fail("otp_send_failed", "Could not send the verification code", requestId, 503);
       }
-
-      await audit("login", "success", email, "Signed in with password", req);
-      return ok(
-        {
-          mfa_required: false,
-          session: {
-            access_token: data.session.access_token,
-            refresh_token: data.session.refresh_token,
-            expires_in: data.session.expires_in,
-            token_type: "bearer",
-          },
-          user: { id: data.user.id, email: data.user.email },
-        },
-        requestId,
-      );
+      await audit("otp_requested", "success", email, "Required 2FA step-up code sent", req);
+      return ok({ mfa_required: true, next: "/v1/auth/otp/verify", email }, requestId);
     }
 
     /* -------------------------------------------------- password recovery */
@@ -254,7 +234,7 @@ async function handle(req: Request, path: string, requestId: string): Promise<Re
           user: { id: user.id, email: user.email, created_at: user.created_at },
           roles,
           is_admin: roles.includes("platform_owner") || roles.includes("platform_admin"),
-          mfa: { email_otp_required: mfa.data?.email_otp_required ?? false, last_verified_at: mfa.data?.last_verified_at ?? null },
+          mfa: { email_otp_required: mfa.data?.email_otp_required ?? true, last_verified_at: mfa.data?.last_verified_at ?? null },
           profile: profile.data ?? null,
         },
         requestId,
@@ -301,13 +281,13 @@ async function handle(req: Request, path: string, requestId: string): Promise<Re
       const slug = String(body.slug ?? "").trim();
       if (!slug || slug.length > 64) return fail("invalid_slug", "An app slug is required", requestId, 400);
 
-      const { data: app } = await admin.from("sso_apps").select("*").eq("slug", slug).maybeSingle();
-      if (!app || !app.is_active) return fail("app_not_found", "Unknown or inactive application", requestId, 404);
-
       const roles = await rolesOf(user.id);
-      if (!canAccess(app, roles)) {
-        await audit("provider_used", "failure", user.email ?? null, `Denied SSO handoff to ${slug}`, req, { slug });
-        return fail("forbidden", "You are not authorised to access this application", requestId, 403);
+      const { data: app } = await admin.from("sso_apps").select("*").eq("slug", slug).maybeSingle();
+      if (!app || !canAccess(app, roles)) {
+        if (app) {
+          await audit("provider_used", "failure", user.email ?? null, "SSO application unavailable", req, { slug });
+        }
+        return fail("application_unavailable", "Application unavailable", requestId, 404);
       }
 
       const refresh = typeof body.refresh_token === "string" ? body.refresh_token : "";

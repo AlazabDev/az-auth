@@ -1,27 +1,22 @@
 import { supabase } from "@/integrations/supabase/client";
-import { logAuthEvent } from "@/lib/audit";
 
-export type MfaPrefs = {
-  user_id: string;
-  email_otp_required: boolean;
-  last_verified_at: string | null;
-};
+export async function beginPasswordStepUp(email: string, password: string): Promise<void> {
+  const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/api-gateway/v1/auth/password/login`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+      Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+    },
+    body: JSON.stringify({ email, password }),
+  });
 
-export async function getMfaPrefs(userId: string): Promise<MfaPrefs> {
-  const { data } = await supabase
-    .from("adp_user_mfa")
-    .select("user_id, email_otp_required, last_verified_at")
-    .eq("user_id", userId)
-    .maybeSingle();
-  return (data as MfaPrefs) ?? { user_id: userId, email_otp_required: true, last_verified_at: null };
-}
-
-export async function setMfaEnabled(userId: string, enabled: boolean) {
-  const { error } = await supabase
-    .from("adp_user_mfa")
-    .upsert({ user_id: userId, email_otp_required: enabled }, { onConflict: "user_id" });
-  if (error) throw error;
-  await logAuthEvent({ event: enabled ? "mfa_enabled" : "mfa_disabled", description: "Email OTP 2FA preference changed" });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || payload?.ok !== true || payload?.data?.mfa_required !== true) {
+    throw new Error(
+      typeof payload?.error?.message === "string" ? payload.error.message : "Invalid email or password",
+    );
+  }
 }
 
 export async function markMfaVerified(userId: string) {

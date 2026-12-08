@@ -1,7 +1,20 @@
 export const AGENT_NAME = 'az-agent-auth'
 export const AGENT_VERSION = '12'
 export type OtpTarget = { kind: 'email' | 'whatsapp'; target: string }
-export type ChatMessage = { role: 'user' | 'assistant'; content: string }
+export type ChatMessage = { role: 'user'; content: string }
+export type ChatIdentity = {
+  is_anonymous?: boolean
+  email_confirmed_at?: string | null
+  phone_confirmed_at?: string | null
+}
+
+export function canUseAgentChat(user: ChatIdentity | null | undefined): boolean {
+  return Boolean(
+    user &&
+    user.is_anonymous !== true &&
+    (user.email_confirmed_at || user.phone_confirmed_at),
+  )
+}
 
 export function normalizeTarget(kind: unknown, value: unknown): OtpTarget | null {
   if (typeof value !== 'string') return null
@@ -19,7 +32,7 @@ export function normalizeTarget(kind: unknown, value: unknown): OtpTarget | null
 
 export function validateMessages(value: unknown): value is ChatMessage[] {
   return Array.isArray(value) && value.length > 0 && value.length <= 40 &&
-    value.every(m => m && ['user', 'assistant'].includes(m.role) &&
+    value.every(m => m && m.role === 'user' &&
       typeof m.content === 'string' && m.content.trim().length > 0 && m.content.length <= 4000) &&
     value[value.length - 1]?.role === 'user'
 }

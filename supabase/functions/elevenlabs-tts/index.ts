@@ -5,15 +5,22 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
-const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
-const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
+const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
 
 const MAX_TEXT_LEN = 5000
-const VOICE_ID_RE = /^[a-zA-Z0-9]{10,40}$/
+const DEFAULT_VOICE_ID = 'EXAVitQu4vr4xnSDxMaL'
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
+  }
+
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+    return new Response(JSON.stringify({ error: 'Service unavailable' }), {
+      status: 503,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
   }
 
   const ELEVENLABS_API_KEY = Deno.env.get('ELEVENLABS_API_KEY')
@@ -47,7 +54,7 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { text, voiceId } = await req.json()
+    const { text } = await req.json()
 
     if (!text || typeof text !== 'string') {
       return new Response(JSON.stringify({ error: 'text is required' }), {
@@ -62,16 +69,8 @@ Deno.serve(async (req) => {
       })
     }
 
-    const voice = voiceId && typeof voiceId === 'string' ? voiceId : 'EXAVITQu4vr4xnSDxMaL'
-    if (!VOICE_ID_RE.test(voice)) {
-      return new Response(JSON.stringify({ error: 'invalid voiceId' }), {
-        status: 400,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-
     const response = await fetch(
-      `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_128`,
+      `https://api.elevenlabs.io/v1/text-to-speech/${DEFAULT_VOICE_ID}?output_format=mp3_44100_128`,
       {
         method: 'POST',
         headers: {

@@ -105,13 +105,13 @@ async function mint(
   slug: string,
   refreshedFrom: string | null,
 ) {
-  const { data: app } = await admin.from("sso_apps").select("*").eq("slug", slug).maybeSingle();
-  if (!app) return { error: fail("app_not_found", "Unknown application", 404) };
-
   const roles = await rolesOf(user.id);
-  if (!canAccess(app, roles)) {
-    await audit("portal_token_denied", "failure", user.email ?? null, `Denied Portal JWT for ${slug}`, req, { slug });
-    return { error: fail("forbidden", "You are not authorised to access this portal", 403) };
+  const { data: app } = await admin.from("sso_apps").select("*").eq("slug", slug).maybeSingle();
+  if (!app || !canAccess(app, roles)) {
+    if (app) {
+      await audit("portal_token_denied", "failure", user.email ?? null, "Portal application unavailable", req, { slug });
+    }
+    return { error: fail("application_unavailable", "Application unavailable", 404) };
   }
 
   const now = Math.floor(Date.now() / 1000);

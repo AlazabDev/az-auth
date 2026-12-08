@@ -124,7 +124,10 @@ const AzaBotChat = () => {
     setIsLoading(true);
 
     try {
-      const chatMessages = [...messages, userMsg].slice(-39).map((m) => ({
+      const chatMessages = [...messages, userMsg]
+        .filter((m) => m.role === "user")
+        .slice(-39)
+        .map((m) => ({
         role: m.role,
         content: m.attachment ? `${m.content}\n[المستخدم أرفق ${m.attachment.type.startsWith("image") ? "صورة" : "ملف"}: ${m.attachment.name}]` : m.content,
       }));
@@ -163,6 +166,8 @@ const AzaBotChat = () => {
     setPlayingId(msgId);
     setIsSpeaking(true);
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error("Sign in to listen to assistant replies.");
       const response = await fetch(
         `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/elevenlabs-tts`,
         {
@@ -170,9 +175,9 @@ const AzaBotChat = () => {
           headers: {
             "Content-Type": "application/json",
             apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-            Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+            Authorization: `Bearer ${session.access_token}`,
           },
-          body: JSON.stringify({ text, voiceId: "EXAVITQu4vr4xnSDxMaL" }),
+          body: JSON.stringify({ text }),
         }
       );
       if (!response.ok) throw new Error("TTS failed");

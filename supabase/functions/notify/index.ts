@@ -28,17 +28,38 @@ const json = (body: unknown, status = 200) =>
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const LEVELS = ["info", "success", "warning", "error"];
+const HTML_ENTITIES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (character) => HTML_ENTITIES[character] ?? character);
+}
+
+function safeEmailLink(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
 
 function emailHtml(title: string, body: string, link: string | null) {
   const cta = link
-    ? `<p style="margin:28px 0"><a href="${link}" style="background:#030957;color:#FFB900;padding:12px 26px;border-radius:10px;text-decoration:none;font-weight:700">فتح البوابة</a></p>`
+    ? `<p style="margin:28px 0"><a href="${escapeHtml(link)}" style="background:#030957;color:#FFB900;padding:12px 26px;border-radius:10px;text-decoration:none;font-weight:700">فتح البوابة</a></p>`
     : "";
   return `<!doctype html><html dir="rtl" lang="ar"><body style="margin:0;background:#f4f5f9;padding:32px;font-family:Tahoma,Arial,sans-serif">
   <div style="max-width:560px;margin:auto;background:#fff;border-radius:16px;overflow:hidden;border:1px solid #e6e8f0">
     <div style="background:#030957;padding:20px 28px"><span style="color:#FFB900;font-size:18px;font-weight:700">Alazab Central Auth</span></div>
     <div style="padding:28px;color:#1b1d2a">
-      <h1 style="font-size:20px;margin:0 0 12px">${title}</h1>
-      <p style="font-size:15px;line-height:1.8;color:#4a4d60;margin:0">${body}</p>
+      <h1 style="font-size:20px;margin:0 0 12px">${escapeHtml(title)}</h1>
+      <p style="font-size:15px;line-height:1.8;color:#4a4d60;margin:0">${escapeHtml(body)}</p>
       ${cta}
     </div>
     <div style="padding:16px 28px;background:#fafbfe;color:#8a8ea3;font-size:12px">رسالة آلية من بوابة المصادقة المركزية لشركة العزب.</div>
@@ -65,11 +86,11 @@ Deno.serve(async (req) => {
       return json({ ok: false, error: "invalid_json" }, 400);
     }
 
-    const title = String(body.title ?? "").trim();
+    const title = String(body.title ?? "").replace(/[\r\n]/g, " ").trim();
     const message = String(body.body ?? "").trim();
     const level = LEVELS.includes(String(body.level)) ? String(body.level) : "info";
     const category = String(body.category ?? "general").slice(0, 64);
-    const link = typeof body.link === "string" && body.link.startsWith("http") ? body.link : null;
+    const link = safeEmailLink(body.link);
     const sendEmail = body.email === true;
     if (!title || title.length > 160) return json({ ok: false, error: "invalid_title" }, 400);
     if (message.length > 4000) return json({ ok: false, error: "invalid_body" }, 400);

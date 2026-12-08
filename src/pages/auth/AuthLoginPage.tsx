@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { supabase } from "@/integrations/supabase/client";
-import { getMfaPrefs } from "@/lib/mfa";
+import { beginPasswordStepUp } from "@/lib/mfa";
 
 import { captureSsoTarget, fetchSsoApps, getSsoTarget, resolveSsoApp } from "@/lib/sso";
 import { signInWithProvider, sendPhoneOtp } from "@/lib/oauth";
@@ -131,23 +131,10 @@ const AuthLoginPage = () => {
     if (!email || !password) return;
     setLoading(true);
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) throw error;
-      const uid = data.user?.id;
-      // Step-up: Email OTP as the second factor (same policy across the portal)
-      const prefs = uid ? await getMfaPrefs(uid) : { email_otp_required: true } as { email_otp_required: boolean };
-      if (prefs.email_otp_required) {
-        await supabase.auth.signInWithOtp({
-          email,
-          options: { emailRedirectTo: `${window.location.origin}/auth/success` },
-        });
-        await logAuthEvent({ event: "otp_requested", email, description: "2FA step-up code sent after password sign-in" });
-        toast.success(t("auth.mfa.sent"));
-        navigate(`/auth/verify?email=${encodeURIComponent(email)}&mfa=1`);
-        return;
-      }
-      await logAuthEvent({ event: "login", email, description: "Password sign-in" });
-      navigate("/auth/success");
+      await beginPasswordStepUp(email, password);
+      await logAuthEvent({ event: "otp_requested", email, description: "Required email OTP step-up sent after password sign-in" });
+      toast.success(t("auth.mfa.sent"));
+      navigate(`/auth/verify?email=${encodeURIComponent(email)}&mfa=1`);
     } catch {
       await logAuthEvent({ event: "failed_login", status: "failure", email, description: "Invalid credentials" });
       toast.error(t("auth.login.error"));

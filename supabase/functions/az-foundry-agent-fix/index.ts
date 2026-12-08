@@ -6,7 +6,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
 
 const FOUNDRY_ENDPOINT = 'https://az-ai-resource.services.ai.azure.com/api/projects/az-ai-gateway'
@@ -55,12 +55,32 @@ function summarizeTools(tools: AnyTool[]) {
 
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
-  if (req.method !== 'GET') return json({ error: 'Method not allowed' }, 405)
+  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
+
+  const authorization = req.headers.get('Authorization') ?? ''
+  const token = authorization.toLowerCase().startsWith('bearer ')
+    ? authorization.slice(7).trim()
+    : ''
+  if (!token) return json({ error: 'Unauthorized' }, 401)
+
+  const authClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+  const { data: authData, error: authError } = await authClient.auth.getUser(token)
+  if (authError || !authData.user) return json({ error: 'Unauthorized' }, 401)
+
+  const adm = admin()
+  const { data: roles, error: rolesError } = await adm
+    .from('adp_user_roles')
+    .select('role')
+    .eq('user_id', authData.user.id)
+    .in('role', ['platform_owner', 'platform_admin'])
+  if (rolesError) return json({ error: 'Authorization could not be verified' }, 503)
+  if (!roles?.length) return json({ error: 'Forbidden' }, 403)
 
   const apiKey = await getFoundryKey()
   if (!apiKey) return json({ error: 'FOUNDRY_API_KEY not configured' }, 503)
 
-  const adm = admin()
   const { data: flag } = await adm.from('app_secrets').select('value').eq('key', FLAG_KEY).maybeSingle()
   if (flag?.value) {
     return json({ status: 'already_done', ran_at: flag.value })
