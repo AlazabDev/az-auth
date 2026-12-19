@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { 
   KeyRound, Plus, Trash2, RefreshCw,
   ShieldCheck, AlertTriangle, CheckCircle2, Loader2, Sparkles 
@@ -49,7 +49,7 @@ export default function TokensAdminPage() {
   const [chatHealth, setChatHealth] = useState<"idle" | "checking" | "ok" | "error">("idle");
   const [healthMessage, setHealthMessage] = useState("");
 
-  const secretRequest = async (body?: Record<string,string>) => {
+  const secretRequest = useCallback(async (body?: Record<string,string>) => {
     const { data } = await supabase.auth.getSession();
     if (!data.session) throw new Error("يلزم تسجيل الدخول");
     const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/api-gateway/v1/admin/secrets`, {
@@ -60,9 +60,9 @@ export default function TokensAdminPage() {
     const payload = await res.json();
     if (!res.ok || !payload.ok) throw new Error(res.status === 403 ? "يلزم مالك المنصة وجلسة تحقق ثنائي" : "تعذر تنفيذ العملية");
     return payload.data;
-  };
+  }, []);
 
-  const loadSecrets = async () => {
+  const loadSecrets = useCallback(async () => {
     setLoading(true);
     try {
       const data = await secretRequest();
@@ -72,11 +72,11 @@ export default function TokensAdminPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [secretRequest]);
 
   useEffect(() => {
-    loadSecrets();
-  }, []);
+    void loadSecrets();
+  }, [loadSecrets]);
 
   const generateRandomToken = () => {
     const array = new Uint8Array(24);
