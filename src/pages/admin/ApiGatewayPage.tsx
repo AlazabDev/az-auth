@@ -24,7 +24,7 @@ const ENDPOINTS: Endpoint[] = [
   { method: "GET", path: "/v1/openapi", auth: false, desc: "توثيق كل النقاط" },
   { method: "POST", path: "/v1/auth/otp/request", auth: false, desc: "إرسال رمز تحقق للبريد", sample: '{\n  "email": "user@alazab.com"\n}' },
   { method: "POST", path: "/v1/auth/otp/verify", auth: false, desc: "التحقق من الرمز وإصدار جلسة", sample: '{\n  "email": "user@alazab.com",\n  "token": "123456"\n}' },
-  { method: "POST", path: "/v1/auth/password/login", auth: false, desc: "دخول بكلمة المرور مع فحص 2FA", sample: '{\n  "email": "user@alazab.com",\n  "password": "••••••••"\n}' },
+  { method: "POST", path: "/v1/auth/password/login", auth: false, desc: "فحص كلمة المرور ثم رمز بريد؛ لا يمنح AAL2", sample: '{\n  "email": "user@alazab.com",\n  "password": "••••••••"\n}' },
   { method: "POST", path: "/v1/auth/password/reset", auth: false, desc: "طلب رابط استعادة كلمة المرور", sample: '{\n  "email": "user@alazab.com"\n}' },
   { method: "POST", path: "/v1/auth/logout", auth: true, desc: "خروج من الجهاز أو كل الأجهزة", sample: '{\n  "scope": "global"\n}' },
   { method: "GET", path: "/v1/me", auth: true, desc: "بيانات المستخدم والأدوار وحالة 2FA" },

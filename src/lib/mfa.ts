@@ -19,20 +19,8 @@ export async function beginPasswordStepUp(email: string, password: string): Prom
   }
 }
 
-export async function markMfaVerified(userId: string) {
-  await supabase
-    .from("adp_user_mfa")
-    .upsert({ user_id: userId, last_verified_at: new Date().toISOString() }, { onConflict: "user_id" });
-}
-
-const STEP_UP_KEY = "alazab.mfa.pending";
-
-export function setPendingStepUp(email: string) {
-  sessionStorage.setItem(STEP_UP_KEY, email);
-}
-export function getPendingStepUp() {
-  return sessionStorage.getItem(STEP_UP_KEY);
-}
-export function clearPendingStepUp() {
-  sessionStorage.removeItem(STEP_UP_KEY);
+/** Native Supabase MFA assurance; first-factor email OTP is not AAL2. */
+export async function hasVerifiedMfa(): Promise<boolean> {
+  const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  return !error && data?.currentLevel === "aal2";
 }

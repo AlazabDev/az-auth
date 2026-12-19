@@ -1,6 +1,7 @@
 import { NavLink, Outlet, Link, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { Shield, Webhook, LayoutGrid, LogOut, ArrowLeft, ArrowRight, Boxes, ScrollText, Plug, Database, Users, Activity, KeyRound, BookOpen } from "lucide-react";
+import { hasVerifiedMfa } from "@/lib/mfa";
 import { supabase } from "@/integrations/supabase/client";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { cn } from "@/lib/utils";
@@ -27,6 +28,7 @@ const AdminLayout = () => {
         navigate("/dashboard");
         return;
       }
+      if (!await hasVerifiedMfa()) { navigate("/auth/mfa", { replace: true }); return; }
       setIsAdmin(true);
       setChecking(false);
     })();

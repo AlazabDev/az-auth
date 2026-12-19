@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 
-const FUNCTIONS_BASE = `https://${import.meta.env.VITE_SUPABASE_PROJECT_ID}.supabase.co/functions/v1/portal-jwt`;
+const FUNCTIONS_BASE = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/portal-jwt`;
 
 export type PortalToken = {
   token: string;
@@ -29,6 +29,7 @@ async function call(path: "issue" | "refresh", slug: string, previousJti?: strin
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
       Authorization: `Bearer ${accessToken}`,
     },
     body: JSON.stringify({ slug, previous_jti: previousJti }),

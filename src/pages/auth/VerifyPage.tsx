@@ -8,7 +8,6 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { logAuthEvent } from "@/lib/audit";
-import { markMfaVerified } from "@/lib/mfa";
 
 const VerifyPage = () => {
   const { t, dir } = useLanguage();
@@ -37,8 +36,6 @@ const VerifyPage = () => {
           : { email, token: otp, type: "email" }
       );
       if (verifyError) throw verifyError;
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user) await markMfaVerified(user.id);
       await logAuthEvent({ event: "otp_verified", email: email || undefined, description: "One-time code verified" });
       await logAuthEvent({ event: "login", email: email || undefined, description: "Signed in with one-time code" });
       navigate("/auth/success");

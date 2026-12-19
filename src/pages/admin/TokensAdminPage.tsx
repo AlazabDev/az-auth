@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { 
-  KeyRound, Plus, Trash2, Copy, Eye, EyeOff, RefreshCw, 
+  KeyRound, Plus, Trash2, RefreshCw,
   ShieldCheck, AlertTriangle, CheckCircle2, Loader2, Sparkles 
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,6 @@ import { toast } from "sonner";
 interface AppSecret {
   id: string;
   key: string;
-  value: string;
   created_at: string | null;
   updated_at: string | null;
 }
@@ -37,7 +36,6 @@ const PRESET_KEYS = [
 export default function TokensAdminPage() {
   const [secrets, setSecrets] = useState<AppSecret[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showValues, setShowValues] = useState<Record<string, boolean>>({});
   
   // Dialog state
   const [createOpen, setCreateOpen] = useState(false);
@@ -51,18 +49,26 @@ export default function TokensAdminPage() {
   const [chatHealth, setChatHealth] = useState<"idle" | "checking" | "ok" | "error">("idle");
   const [healthMessage, setHealthMessage] = useState("");
 
+  const secretRequest = async (body?: Record<string,string>) => {
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) throw new Error("يلزم تسجيل الدخول");
+    const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/api-gateway/v1/admin/secrets`, {
+      method: body ? "POST" : "GET", cache: "no-store",
+      headers: { Authorization: `Bearer ${data.session.access_token}`, apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY, "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const payload = await res.json();
+    if (!res.ok || !payload.ok) throw new Error(res.status === 403 ? "يلزم مالك المنصة وجلسة تحقق ثنائي" : "تعذر تنفيذ العملية");
+    return payload.data;
+  };
+
   const loadSecrets = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from("app_secrets")
-        .select("*")
-        .order("created_at", { ascending: false });
-
-      if (error) throw error;
-      setSecrets((data as AppSecret[]) || []);
-    } catch (err: any) {
-      toast.error("فشل تحميل المفاتيح: " + (err.message || "خطأ غير متوقع"));
+      const data = await secretRequest();
+      setSecrets(data.secrets || []);
+    } catch (err: unknown) {
+      toast.error("فشل تحميل المفاتيح: " + (err instanceof Error ? err.message : String((err as { message?: string })?.message ?? "خطأ غير متوقع")));
     } finally {
       setLoading(false);
     }
@@ -92,29 +98,14 @@ export default function TokensAdminPage() {
 
     setSaving(true);
     try {
-      // Upsert: check if key exists
-      const existing = secrets.find((s) => s.key === keyName);
-      if (existing) {
-        const { error } = await supabase
-          .from("app_secrets")
-          .update({ value: secretValue.trim(), updated_at: new Date().toISOString() })
-          .eq("id", existing.id);
-        if (error) throw error;
-        toast.success(`تم تحديث المفتاح ${keyName} بنجاح`);
-      } else {
-        const { error } = await supabase
-          .from("app_secrets")
-          .insert({ key: keyName, value: secretValue.trim() });
-        if (error) throw error;
-        toast.success(`تم إنشاء المفتاح ${keyName} بنجاح`);
-      }
-
+      await secretRequest({ operation: "set", key: keyName, value: secretValue.trim() });
+      toast.success(`تم حفظ المفتاح ${keyName} بنجاح`);
       setCreateOpen(false);
       setSecretValue("");
       setCustomKey("");
       loadSecrets();
-    } catch (err: any) {
-      toast.error("فشل حفظ المفتاح: " + (err.message || "خطأ غير متوقع"));
+    } catch (err: unknown) {
+      toast.error("فشل حفظ المفتاح: " + (err instanceof Error ? err.message : String((err as { message?: string })?.message ?? "خطأ غير متوقع")));
     } finally {
       setSaving(false);
     }
@@ -123,17 +114,12 @@ export default function TokensAdminPage() {
   const handleDelete = async () => {
     if (!deleteTarget) return;
     try {
-      const { error } = await supabase
-        .from("app_secrets")
-        .delete()
-        .eq("id", deleteTarget.id);
-
-      if (error) throw error;
+      await secretRequest({ operation: "delete", key: deleteTarget.key });
       toast.success(`تم حذف المفتاح ${deleteTarget.key}`);
       setDeleteTarget(null);
       loadSecrets();
-    } catch (err: any) {
-      toast.error("فشل الحذف: " + (err.message || "خطأ غير متوقع"));
+    } catch (err: unknown) {
+      toast.error("فشل الحذف: " + (err instanceof Error ? err.message : String((err as { message?: string })?.message ?? "خطأ غير متوقع")));
     }
   };
 
@@ -152,9 +138,9 @@ export default function TokensAdminPage() {
         setChatHealth("error");
         setHealthMessage(data.error || `خطأ استجابة HTTP ${res.status}`);
       }
-    } catch (e: any) {
+    } catch (e: unknown) {
       setChatHealth("error");
-      setHealthMessage("تعذر الوصول لنقطة النهاية: " + e.message);
+      setHealthMessage("تعذر الوصول لنقطة النهاية: " + (e instanceof Error ? e.message : "خطأ غير متوقع"));
     }
   };
 
@@ -167,7 +153,7 @@ export default function TokensAdminPage() {
             إدارة مفاتيح الرموز والشات
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            إدارة وتوليد مفاتيح الوصول وربطها المباشر بدوال المعالجة والشات بوت دون وسائط خارجية.
+            إدارة بيانات المفاتيح بواسطة مالك المنصة بعد التحقق الثنائي. لا تعاد القيم المخزنة للمتصفح. إعدادات Edge Secrets تبقى في لوحة Supabase.
           </p>
         </div>
 
@@ -222,7 +208,6 @@ export default function TokensAdminPage() {
       ) : (
         <div className="grid gap-4">
           {secrets.map((sec) => {
-            const isVisible = showValues[sec.id] || false;
             return (
               <Card key={sec.id} className="p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                 <div className="space-y-1">
@@ -232,34 +217,10 @@ export default function TokensAdminPage() {
                       {sec.updated_at ? "مُحدّث" : "جديد"}
                     </Badge>
                   </div>
-                  <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
-                    <span>
-                      {isVisible ? sec.value : "••••••••••••••••••••••••••••••••"}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-6 w-6"
-                      onClick={() => setShowValues((prev) => ({ ...prev, [sec.id]: !isVisible }))}
-                    >
-                      {isVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </Button>
-                  </div>
+                  <p className="text-xs text-muted-foreground">القيمة محمية؛ يمكن استبدالها ولا تُعرض في المتصفح.</p>
                 </div>
 
                 <div className="flex items-center gap-2 w-full md:w-auto justify-end">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="gap-1.5"
-                    onClick={() => {
-                      navigator.clipboard.writeText(sec.value);
-                      toast.success(`تم نسخ قيمة ${sec.key}`);
-                    }}
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    نسخ
-                  </Button>
                   <Button
                     variant="ghost"
                     size="sm"
@@ -276,12 +237,12 @@ export default function TokensAdminPage() {
       )}
 
       {/* إنشاء مفتاح */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog open={createOpen} onOpenChange={open => { setCreateOpen(open); if (!open) setSecretValue(""); }}>
         <DialogContent dir="rtl">
           <DialogHeader>
             <DialogTitle>إضافة أو تحديث مفتاح سري</DialogTitle>
             <DialogDescription>
-              يتم حفظ المفتاح بأمان في جدول النظام واستخدامه مباشرة في عمليات المصادقة والشات.
+              يتم حفظ القيمة بواسطة الخادم في جدول النظام. لا يفعّل التخزين وحده أي مزود خارجي.
             </DialogDescription>
           </DialogHeader>
 
@@ -330,6 +291,8 @@ export default function TokensAdminPage() {
                 </Button>
               </div>
               <Input
+                type="password"
+                autoComplete="new-password"
                 placeholder="أدخل القيمة أو انقر توليد رمز"
                 value={secretValue}
                 onChange={(e) => setSecretValue(e.target.value)}
@@ -339,7 +302,7 @@ export default function TokensAdminPage() {
           </div>
 
           <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => setCreateOpen(false)}>
+            <Button variant="outline" onClick={() => { setCreateOpen(false); setSecretValue(""); }}>
               إلغاء
             </Button>
             <Button onClick={handleSave} disabled={saving}>

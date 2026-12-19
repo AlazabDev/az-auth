@@ -1,3 +1,4 @@
+import { issuePortalToken } from "@/lib/portal";
 import { supabase } from "@/integrations/supabase/client";
 
 export type SsoApp = {
@@ -80,21 +81,7 @@ export function resolveSsoApp(target: string | null, apps: SsoApp[]): SsoApp | n
   return active.find((a) => a.is_default) ?? null;
 }
 
-/**
- * Builds the hand-off URL for an app, carrying the Supabase session in the URL
- * fragment so the target subdomain can restore it with `setSession`.
- */
+/** Central sessions stay on the identity portal. Applications receive a scoped JWT. */
 export async function buildHandoffUrl(app: SsoApp): Promise<string> {
-  const base = app.redirect_url || app.base_url;
-  const { data } = await supabase.auth.getSession();
-  const session = data.session;
-  if (!session) return base;
-  const hash = new URLSearchParams({
-    access_token: session.access_token,
-    refresh_token: session.refresh_token,
-    expires_in: String(session.expires_in ?? 3600),
-    token_type: "bearer",
-    type: "sso",
-  });
-  return `${base}${base.includes("#") ? "&" : "#"}${hash.toString()}`;
+  return (await issuePortalToken(app.slug)).launch_url;
 }
