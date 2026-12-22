@@ -9,7 +9,7 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
 
 const MAX_TEXT_LEN = 5000
-const DEFAULT_VOICE_ID = 'EXAVitQu4vr4xnSDxMaL'
+const DEFAULT_VOICE_ID = 'H6NRI9ejhUeWVch6GoXR'
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
