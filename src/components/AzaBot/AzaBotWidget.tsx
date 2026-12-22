@@ -3,11 +3,14 @@ import { MessageSquare, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useLanguage } from "@/contexts/LanguageContext";
 import AzaBotChat from "./AzaBotChat";
+import AzAuthConversation from "./AzAuthConversation";
 
 type Status = "online" | "checking" | "offline";
 
 const AzaBotWidget = () => {
   const [isOpen, setIsOpen] = useState(false);
+  const [legacy, setLegacy] = useState(false);
+  const azAuthEnabled = import.meta.env.VITE_AZAUTH_AGENT_ENABLED === "true";
   const [status, setStatus] = useState<Status>("checking");
   const { t, lang } = useLanguage();
 
@@ -72,7 +75,7 @@ const AzaBotWidget = () => {
             exit={{ scale: 0 }}
             whileHover={{ scale: 1.1 }}
             whileTap={{ scale: 0.9 }}
-            onClick={() => setIsOpen(true)}
+            onClick={() => { setLegacy(false); setIsOpen(true); }}
             className="fixed bottom-6 end-6 z-50 w-14 h-14 rounded-full bg-amber-500 text-white shadow-lg flex items-center justify-center hover:bg-amber-600 transition-colors"
             aria-label="Open AzaBot"
           >
@@ -109,7 +112,7 @@ const AzaBotWidget = () => {
                   <h3 className="font-bold text-sm">{t("azabot.title")}</h3>
                   <p className="text-xs text-white/85 flex items-center gap-1.5">
                     <span className={`inline-block w-1.5 h-1.5 rounded-full ${statusMeta.dot}`} />
-                    {statusMeta.label}
+                    {azAuthEnabled && !legacy ? (lang === "ar" ? "مساعد المصادقة AzAuth" : "AzAuth assistant") : statusMeta.label}
                   </p>
                 </div>
               </div>
@@ -123,7 +126,7 @@ const AzaBotWidget = () => {
             </div>
 
             {/* Chat Content */}
-            <AzaBotChat />
+            {azAuthEnabled && !legacy ? <AzAuthConversation onFallback={() => setLegacy(true)} /> : <AzaBotChat />}
           </motion.div>
         )}
       </AnimatePresence>
