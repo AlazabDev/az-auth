@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import type { LucideIcon } from "lucide-react";
 import { BookOpen, CheckCircle2, Copy, ExternalLink, Info, Terminal, ShieldCheck, Layers } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/use-toast";
@@ -29,7 +30,7 @@ const CopyBlock = ({ code, label }: { code: string; label?: string }) => {
   );
 };
 
-const Step = ({ n, title, icon: Icon, children }: { n: number; title: string; icon: any; children: React.ReactNode }) => (
+const Step = ({ n, title, icon: Icon, children }: { n: number; title: string; icon: LucideIcon; children: React.ReactNode }) => (
   <section className="rounded-2xl border border-border bg-card p-5 md:p-6 space-y-4">
     <div className="flex items-center gap-3">
       <div className="w-9 h-9 rounded-xl bg-primary/15 flex items-center justify-center shrink-0">
@@ -62,10 +63,11 @@ const IntegrationGuidePage = () => {
   const genericSnippet = `<script src="${portalUrl}/az-auth-sdk.js"\n  data-app="SLUG_التطبيق"\n  data-supabase-url="${supabaseUrl}"\n  data-supabase-anon-key="${anonKey}"\n  data-auto-require="true"></script>`;
 
   const usageSnippet = `// بعد إضافة السكربت، كل شيء متاح عبر window.AlazabAuth
+await AlazabAuth.ready;
 const session = AlazabAuth.requireAuth();      // يوجّه للبوابة إن لم توجد جلسة
 const me = await AlazabAuth.getUser();         // بيانات المستخدم الحالي
 AlazabAuth.onSession((s) => render(s));        // تحديث الواجهة عند تغيّر الجلسة
-await AlazabAuth.signOut({ central: true });   // خروج مركزي (يبطل الجلسة في البوابة أيضاً)`;
+await AlazabAuth.signOut();   // خروج محلي من التطبيق`;
 
   const reactSnippet = `import { useEffect, useState } from "react";
 
@@ -108,8 +110,8 @@ if (!session) return null; // الـ SDK يتولى التوجيه للبواب�
           <p className="text-muted-foreground leading-relaxed">
             يفتح المستخدم أي تطبيق فرعي ← يكتشف الـ SDK غياب الجلسة فيعيده إلى البوابة مع تعريف التطبيق
             (<code className="font-mono text-xs">?app=slug</code>) ← بعد المصادقة تعود البوابة إلى التطبيق
-            وتسلّم الجلسة في جزء الرابط غير المرئي للسيرفر (<code className="font-mono text-xs">#access_token=…</code>) ←
-            يخزنها الـ SDK محلياً على نطاق التطبيق ويعمل بها كأي عميل Supabase عادي.
+            وتسلّم الجلسة في جزء الرابط غير المرئي للسيرفر (<code className="font-mono text-xs">#portal_token=…</code>) ←
+            يتحقق SDK من الرمز الخاص بالتطبيق ويحفظه في جلسة التبويب. لا يتسلم التطبيق جلسة Supabase أو رمز التجديد المركزي.
           </p>
         </div>
       </div>
@@ -165,10 +167,10 @@ if (!session) return null; // الـ SDK يتولى التوجيه للبواب�
           </li>
           <li>
             للأنظمة المستقلة أو التحليلية (مثل Outpost) استخدم رموز <code className="font-mono text-xs">Portal JWT</code>
-            الموقّعة (15 دقيقة) عبر دالة <code className="font-mono text-xs">portal-jwt</code> مع تجديد تلقائي.
+            الموقّعة (15 دقيقة) عبر دالة <code className="font-mono text-xs">portal-jwt</code> مع إعادة مصادقة عند انتهاء الرمز.
           </li>
           <li>
-            الجلسة القادمة عبر الـ hash لا تصل لسيرفرات Nginx ولا تُسجل في اللوجات، وتُنظّف من الرابط فور
+            الرمز القادم عبر الـ hash لا يرسل ضمن طلب HTTP الأول، ويُنظّف من الرابط فور
             الاستقبال.
           </li>
         </ul>
@@ -190,9 +192,9 @@ if (!session) return null; // الـ SDK يتولى التوجيه للبواب�
                 ["AlazabAuth.getSession()", "الجلسة المخزنة إن وُجدت (null إن لم توجد)"],
                 ["AlazabAuth.getUser()", "بيانات المستخدم من خادم المصادقة"],
                 ["AlazabAuth.onSession(cb)", "استماع لتغيّرات الجلسة (دخول/خروج/تجديد)"],
-                ["AlazabAuth.login()", "توجيه يدوي لبوابة الدخول مع حفظ صفحة العودة"],
-                ["AlazabAuth.signOut({ central: true })", "خروج محلي + إبطال الجلسة مركزياً"],
-                ["AlazabAuth.buildLoginUrl(url)", "بناء رابط دخول مخصص لصفحة معينة"],
+                ["AlazabAuth.login()", "توجيه لبوابة دخول التطبيق المسجل"],
+                ["AlazabAuth.signOut()", "حذف الجلسة المحلية"],
+                ["AlazabAuth.buildLoginUrl(url)", "بناء رابط الدخول للتطبيق المسجل"],
               ].map(([fn, desc]) => (
                 <tr key={fn}>
                   <td className="py-2.5 pe-4 font-mono text-xs text-primary whitespace-nowrap" dir="ltr">{fn}</td>

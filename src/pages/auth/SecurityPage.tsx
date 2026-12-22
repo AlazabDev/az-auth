@@ -31,6 +31,7 @@ const SecurityPage = () => {
   const ar = lang === "ar";
   const Arrow = dir === "rtl" ? ArrowRight : ArrowLeft;
 
+  const [aal, setAal] = useState<string | null>(null);
   const [user, setUser] = useState<SupaUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [events, setEvents] = useState<AuthAuditRow[]>([]);
@@ -44,6 +45,8 @@ const SecurityPage = () => {
         return;
       }
       setUser(u);
+      const { data: assurance } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      setAal(assurance?.currentLevel ?? null);
       setEvents(await fetchMyAuthAudit(u.id, 30).catch(() => []));
       setLoading(false);
     })();
@@ -106,25 +109,26 @@ const SecurityPage = () => {
                 <ShieldCheck className="w-5 h-5 text-primary" />
               </div>
               <div>
-                <h2 className="font-heading font-bold text-lg">{ar ? "التحقق الثنائي (Email OTP)" : "Two-factor (Email OTP)"}</h2>
+                <h2 className="font-heading font-bold text-lg">{ar ? "التحقق الثنائي (TOTP)" : "Two-factor (TOTP)"}</h2>
                 <p className="text-sm text-muted-foreground mt-1">
                   {ar
-                    ? "يُطلب رمز تحقق إلى بريدك بعد كل تسجيل دخول بكلمة مرور، ولا يمكن تعطيل هذا الإجراء."
-                    : "A one-time email code is required after every password sign-in and cannot be disabled."}
+                    ? "رمز البريد وسيلة دخول أولية. فتح التطبيقات وإدارة المنصة يتطلبان جلسة AAL2."
+                    : "Email OTP is a first-factor login. Applications and administration require an AAL2 session."}
                 </p>
               </div>
             </div>
             <span className="shrink-0 inline-flex items-center gap-1.5 text-sm font-semibold text-primary">
               <ShieldCheck className="w-4 h-4" />
-              {ar ? "إلزامي" : "Required"}
+              {aal === "aal2" ? (ar ? "متحقق" : "Verified") : (ar ? "غير متحقق" : "Not verified")}
             </span>
           </div>
           <div className="flex items-center gap-2 text-xs text-muted-foreground border-t border-border/50 pt-3">
             <KeyRound className="w-3.5 h-3.5" />
             {ar
-              ? "الدخول عبر Google أو Microsoft يعتمد على التحقق الثنائي لدى المزوّد نفسه."
-              : "Google / Microsoft sign-in relies on the provider's own 2FA."}
+              ? "أضف تطبيق مصادقة أو تحقق من العامل المسجل."
+              : "Set up or verify an authenticator factor."}
           </div>
+          <Button asChild variant="outline"><Link to="/auth/mfa">{ar ? "إدارة التحقق" : "Verify MFA"}</Link></Button>
         </motion.section>
 
         {/* Sessions */}

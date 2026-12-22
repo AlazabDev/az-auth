@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { supabase } from "@/integrations/supabase/client";
 import type { User as SupaUser } from "@supabase/supabase-js";
+import { hasVerifiedMfa } from "@/lib/mfa";
 import { buildHandoffUrl, fetchSsoApps, type SsoApp } from "@/lib/sso";
 import { openPortal } from "@/lib/portal";
 import { notifyError } from "@/lib/notifications";
@@ -52,6 +53,7 @@ const DashboardPage = () => {
   const handleLaunch = async (app: SsoApp) => {
     setLaunching(app.id);
     try {
+      if (!await hasVerifiedMfa()) { sessionStorage.setItem("alazab.sso.target", app.slug); navigate("/auth/mfa"); return; }
       if (app.slug === "outpost" || app.slug.startsWith("outpost-")) {
         await openPortal(app.slug);
         return;

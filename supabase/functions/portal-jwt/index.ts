@@ -5,12 +5,13 @@
 //   GET|POST /refresh         → re-validates the Supabase session and mints a fresh Portal JWT.
 //                               With ?redirect=1 it 302-redirects straight back into Outpost —
 //                               this is the "Refresh URL" Outpost calls when its session expires.
-//   GET  /verify?token=...    → Outpost-side verification of a Portal JWT
+//   POST /verify { token, audience }    → Outpost-side verification of a Portal JWT
 //
 // Manual CORS headers (project constraint: no external CORS libraries).
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.58.0";
-import { signPortalJwt, verifyPortalJwt } from "../_shared/portal-jwt.ts";
+import { createClient } from "npm:@supabase/supabase-js@2.120.0";
+import { verifiedSessionAal } from "../_shared/assurance.ts";
+import { signPortalJwt, verifyPortalJwt, checkPortalRecord, portalLaunchUrl } from "../_shared/portal-jwt.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -35,7 +36,7 @@ type Json = Record<string, unknown>;
 const json = (body: Json, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
 const ok = (data: unknown) => json({ ok: true, data });
 const fail = (code: string, message: string, status = 400) =>
@@ -75,18 +76,19 @@ async function audit(
   }
 }
 
-async function sessionUser(req: Request, url: URL) {
+async function sessionUser(req: Request) {
   const header = req.headers.get("Authorization") ?? "";
   const bearer = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
-  const token = bearer || url.searchParams.get("access_token") || "";
+  const token = bearer;
   if (!token) return null;
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data.user) return null;
-  return data.user;
+  return { user: data.user, aal: verifiedSessionAal(token) };
 }
 
 async function rolesOf(userId: string): Promise<string[]> {
-  const { data } = await admin.from("adp_user_roles").select("role").eq("user_id", userId);
+  const { data, error } = await admin.from("adp_user_roles").select("role").eq("user_id", userId);
+  if (error) throw new Error("role_lookup_failed");
   return (data ?? []).map((r: { role: string }) => r.role);
 }
 
@@ -106,7 +108,8 @@ async function mint(
   refreshedFrom: string | null,
 ) {
   const roles = await rolesOf(user.id);
-  const { data: app } = await admin.from("sso_apps").select("*").eq("slug", slug).maybeSingle();
+  const { data: app, error: appError } = await admin.from("sso_apps").select("*").eq("slug", slug).maybeSingle();
+  if (appError) return { error: fail("registry_unavailable", "Application registry unavailable", 503) };
   if (!app || !canAccess(app, roles)) {
     if (app) {
       await audit("portal_token_denied", "failure", user.email ?? null, "Portal application unavailable", req, { slug });
@@ -133,7 +136,8 @@ async function mint(
     PORTAL_JWT_SECRET,
   );
 
-  await admin.from("adp_portal_tokens").insert({
+  const launchUrl = portalLaunchUrl(app.redirect_url || app.base_url, token);
+  const { error: recordError } = await admin.from("adp_portal_tokens").insert({
     jti,
     user_id: user.id,
     app_slug: app.slug,
@@ -144,9 +148,7 @@ async function mint(
     user_agent: (req.headers.get("user-agent") ?? "").slice(0, 400),
   });
 
-  const base = app.redirect_url || app.base_url;
-  const sep = base.includes("?") ? "&" : "?";
-  const launchUrl = `${base}${sep}portal_token=${encodeURIComponent(token)}`;
+  if (recordError) return { error: fail("registry_unavailable", "Token registry unavailable", 503) };
   const refreshUrl =
     `${SUPABASE_URL}/functions/v1/portal-jwt/refresh?slug=${encodeURIComponent(app.slug)}&redirect=1`;
 
@@ -183,25 +185,31 @@ Deno.serve(async (req) => {
     "/health";
 
   try {
-    if (!PORTAL_JWT_SECRET) return fail("not_configured", "PORTAL_JWT_SECRET is missing", 500);
+    if (new TextEncoder().encode(PORTAL_JWT_SECRET).length < 32) return fail("not_configured", "PORTAL_JWT_SECRET is missing", 500);
 
     if (path === "/health") {
       return ok({ status: "healthy", service: "alazab-portal-jwt", issuer: ISSUER, ttl: TTL_SECONDS });
     }
 
     if (path === "/verify") {
-      const token = url.searchParams.get("token") ?? "";
-      if (!token) return fail("missing_token", "A token query parameter is required", 400);
-      const result = await verifyPortalJwt(token, PORTAL_JWT_SECRET);
-      if (!result.valid || !result.claims) {
-        return json({ ok: true, data: { valid: false, reason: result.reason } });
-      }
-      const { data: row } = await admin
+      if (req.method !== "POST") return fail("method_not_allowed", "Use POST", 405);
+      let body: Json;
+      try { body = await req.json(); } catch { return fail("invalid_json", "Invalid JSON"); }
+      const token = typeof body?.token === "string" ? body.token : "";
+      const audience = typeof body?.audience === "string" ? body.audience : "";
+      if (!token || !SLUG_RE.test(audience)) return fail("invalid_request", "Token and application audience are required");
+      const result = await verifyPortalJwt(token, PORTAL_JWT_SECRET, { issuer: ISSUER, audience });
+      if (!result.valid || !result.claims) return ok({ valid: false, reason: result.reason });
+      const { data: row, error } = await admin
         .from("adp_portal_tokens")
-        .select("revoked_at")
+        .select("user_id, app_slug, revoked_at, expires_at")
         .eq("jti", result.claims.jti)
         .maybeSingle();
-      if (row?.revoked_at) return json({ ok: true, data: { valid: false, reason: "revoked" } });
+      if (!checkPortalRecord(result.claims, row, error)) return ok({ valid: false, reason: "record_invalid" });
+      const { data: app, error: appError } = await admin.from("sso_apps").select("is_active, allowed_roles").eq("slug", audience).maybeSingle();
+      const currentRoles = await rolesOf(result.claims.sub);
+      if (appError || !app || !canAccess(app, currentRoles)) return ok({ valid: false, reason: "application_unavailable" });
+      if (result.claims.roles.length !== currentRoles.length || result.claims.roles.some(r => !currentRoles.includes(r))) return ok({ valid: false, reason: "roles_changed" });
       return ok({ valid: true, claims: result.claims });
     }
 
@@ -218,9 +226,10 @@ Deno.serve(async (req) => {
       if (!SLUG_RE.test(slug)) return fail("invalid_slug", "A valid application slug is required", 400);
 
       const wantsRedirect = url.searchParams.get("redirect") === "1";
-      const user = await sessionUser(req, url);
+      if (req.method !== "POST" && !(path === "/refresh" && wantsRedirect)) return fail("method_not_allowed", "Use POST", 405);
+      const session = await sessionUser(req);
 
-      if (!user) {
+      if (!session) {
         // Session expired → bounce the browser back to the central portal to re-authenticate.
         if (wantsRedirect) {
           const back = `${ISSUER}/portal/refresh?slug=${encodeURIComponent(slug)}`;
@@ -229,6 +238,8 @@ Deno.serve(async (req) => {
         return fail("unauthorized", "A valid Alazab session is required", 401);
       }
 
+      if (session.aal !== "aal2") return fail("mfa_required", "Verified MFA session required", 403);
+      const user = session.user;
       const previous =
         typeof body.previous_jti === "string" && /^[0-9a-f-]{36}$/i.test(body.previous_jti)
           ? body.previous_jti

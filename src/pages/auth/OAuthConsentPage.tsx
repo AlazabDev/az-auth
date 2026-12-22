@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { CheckCircle2, ExternalLink, Loader2, ShieldCheck, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { hasVerifiedMfa } from "@/lib/mfa";
 import { supabase } from "@/integrations/supabase/client";
 import logoOnLight from "@/assets/brand/alazab-on-light.png";
 import logoOnDark from "@/assets/brand/alazab-on-dark.png";
@@ -80,6 +81,10 @@ const OAuthConsentPage = () => {
   const handleDecision = async (decision: "approve" | "deny") => {
     if (!authorizationId || submitting) return;
 
+    if (decision === "approve" && !await hasVerifiedMfa()) {
+      sessionStorage.setItem("alazab_oauth_return_to", `/oauth/consent?authorization_id=${encodeURIComponent(authorizationId)}`);
+      navigate("/auth/mfa", { replace: true }); return;
+    }
     setSubmitting(decision);
     setError(null);
 

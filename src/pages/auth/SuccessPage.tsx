@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Check } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { hasVerifiedMfa } from "@/lib/mfa";
 import { buildHandoffUrl, clearSsoTarget, fetchSsoApps, getSsoTarget, resolveSsoApp } from "@/lib/sso";
 import { fetchMyRoles, canAccessApp } from "@/lib/rbac";
 import { supabase } from "@/integrations/supabase/client";
@@ -18,13 +19,15 @@ const SuccessPage = () => {
     const oauthReturnTo = sessionStorage.getItem("alazab_oauth_return_to");
     if (oauthReturnTo) {
       sessionStorage.removeItem("alazab_oauth_return_to");
-      navigate(oauthReturnTo, { replace: true });
+      if (oauthReturnTo.startsWith("/oauth/consent?")) navigate(oauthReturnTo, { replace: true });
+      else navigate("/dashboard", { replace: true });
       return;
     }
 
     let cancelled = false;
     let destination: string | null = null;
 
+    let timer: ReturnType<typeof setInterval> | undefined;
     (async () => {
       const target = getSsoTarget();
       if (!target) return;
@@ -40,14 +43,16 @@ const SuccessPage = () => {
           toast.error("ليس لديك صلاحية الوصول إلى هذا النظام");
           return;
         }
+        if (!await hasVerifiedMfa()) { cancelled = true; navigate("/auth/mfa", { replace: true }); return; }
         setAppName(app.name_ar);
         destination = await buildHandoffUrl(app);
       } catch {
         /* fall back to dashboard */
       }
-    })();
-
-    const timer = setInterval(() => {
+    })().finally(() => {
+      if (cancelled) return;
+      timer = setInterval(() => {
+      if (cancelled) { clearInterval(timer); return; }
       setCountdown((c) => {
         if (c <= 1) {
           clearInterval(timer);
@@ -61,7 +66,8 @@ const SuccessPage = () => {
         }
         return c - 1;
       });
-    }, 1000);
+      }, 1000);
+    });
     return () => {
       cancelled = true;
       clearInterval(timer);
@@ -88,8 +94,8 @@ const SuccessPage = () => {
           <div className="absolute inset-0 rounded-full bg-primary/20 animate-pulse-ring" />
           <div className="relative w-28 h-28 rounded-full bg-primary flex items-center justify-center shadow-lg glow-primary">
             <motion.div
-              initial={{ pathLength: 0 }}
-              animate={{ pathLength: 1 }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
               transition={{ duration: 0.5, delay: 0.6 }}
             >
               <Check className="w-14 h-14 text-accent" strokeWidth={3} />

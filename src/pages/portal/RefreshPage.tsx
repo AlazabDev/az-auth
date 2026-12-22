@@ -3,6 +3,7 @@ import { useSearchParams, Link } from "react-router-dom";
 import { Loader2, ShieldCheck, ShieldAlert, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
+import { hasVerifiedMfa } from "@/lib/mfa";
 import { refreshPortalToken } from "@/lib/portal";
 import { logAuthEvent } from "@/lib/audit";
 import { notify } from "@/lib/notifications";
@@ -28,12 +29,13 @@ const RefreshPage = () => {
     (async () => {
       const { data } = await supabase.auth.getSession();
       if (!data.session) {
-        const back = encodeURIComponent(`${window.location.origin}/portal/refresh?slug=${slug}`);
-        window.location.replace(`/auth/login?redirect_uri=${back}`);
+        const back = encodeURIComponent(slug);
+        window.location.replace(`/auth/login?app=${back}`);
         return;
       }
 
       try {
+        if (!await hasVerifiedMfa()) { sessionStorage.setItem("alazab.sso.target", slug); window.location.replace("/auth/mfa"); return; }
         const issued = await refreshPortalToken(slug, params.get("jti") ?? undefined);
         setState("redirecting");
         setMessage(`تم إصدار رمز وصول جديد — يتم فتح ${issued.app.name_ar}...`);

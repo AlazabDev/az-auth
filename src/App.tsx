@@ -10,6 +10,7 @@ import Index from "./pages/Index.tsx";
 import SignupPage from "./pages/SignupPage.tsx";
 import AuthLoginPage from "./pages/auth/AuthLoginPage.tsx";
 import CheckEmailPage from "./pages/auth/CheckEmailPage.tsx";
+import MfaPage from "./pages/auth/MfaPage";
 import VerifyPage from "./pages/auth/VerifyPage.tsx";
 import SuccessPage from "./pages/auth/SuccessPage.tsx";
 import OAuthConsentPage from "./pages/auth/OAuthConsentPage.tsx";
@@ -55,6 +56,7 @@ const App = () => (
               <Route path="/auth/login" element={<AuthLoginPage />} />
               <Route path="/auth/check-email" element={<CheckEmailPage />} />
               <Route path="/auth/verify" element={<VerifyPage />} />
+              <Route path="/auth/mfa" element={<MfaPage />} />
               <Route path="/auth/success" element={<SuccessPage />} />
               <Route path="/oauth/consent" element={<OAuthConsentPage />} />
               <Route path="/auth/settings" element={<SettingsPage />} />

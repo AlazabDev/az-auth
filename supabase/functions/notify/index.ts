@@ -2,7 +2,9 @@
 // Stores every notification centrally and optionally delivers it by email (Resend).
 // Manual CORS headers (project constraint: no external CORS libraries).
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.58.0";
+import { rateBucket } from "../_shared/rate-limit.ts";
+import { verifiedSessionAal } from "../_shared/assurance.ts";
+import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -14,7 +16,7 @@ const corsHeaders = {
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") ?? "";
-const FROM = "Alazab Auth <onboarding@resend.dev>";
+const FROM = Deno.env.get("RESEND_FROM") ?? "";
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -78,6 +80,9 @@ Deno.serve(async (req) => {
     const { data: auth, error: authError } = await admin.auth.getUser(token);
     if (authError || !auth.user) return json({ ok: false, error: "unauthorized" }, 401);
     const actor = auth.user;
+    const { data: slot, error: limitError } = await admin.rpc("az_auth_take_rate_slot", { p_bucket: await rateBucket("notify:" + actor.id), p_limit: 20, p_window_seconds: 60 });
+    if (limitError) return json({ ok: false, error: "rate_limit_unavailable" }, 503);
+    if (!slot) return json({ ok: false, error: "rate_limited" }, 429);
 
     let body: Record<string, unknown>;
     try {
@@ -103,7 +108,7 @@ Deno.serve(async (req) => {
       const isAdmin = (roles ?? []).some((r: { role: string }) =>
         r.role === "platform_owner" || r.role === "platform_admin"
       );
-      if (!isAdmin) return json({ ok: false, error: "forbidden" }, 403);
+      if (!isAdmin || verifiedSessionAal(token) !== "aal2") return json({ ok: false, error: "forbidden" }, 403);
       const { data: target } = await admin.auth.admin.getUserById(body.user_id);
       if (!target.user) return json({ ok: false, error: "user_not_found" }, 404);
       targetId = target.user.id;
@@ -130,10 +135,10 @@ Deno.serve(async (req) => {
 
     let emailStatus: string | null = null;
     if (sendEmail && targetEmail && EMAIL_RE.test(targetEmail)) {
-      if (!RESEND_API_KEY) {
+      if (!RESEND_API_KEY || !FROM) {
         emailStatus = "failed";
         await admin.from("adp_notifications")
-          .update({ email_status: "failed", email_error: "RESEND_API_KEY missing" })
+          .update({ email_status: "failed", email_error: "Email delivery not configured" })
           .eq("id", row.id);
       } else {
         const res = await fetch("https://api.resend.com/emails", {
@@ -153,7 +158,7 @@ Deno.serve(async (req) => {
         emailStatus = res.ok ? "sent" : "failed";
         if (!res.ok) console.error(`resend_failed [${res.status}]: ${text}`);
         await admin.from("adp_notifications")
-          .update({ email_status: emailStatus, email_error: res.ok ? null : text.slice(0, 500) })
+          .update({ email_status: emailStatus, email_error: res.ok ? null : "Delivery provider rejected request" })
           .eq("id", row.id);
       }
     }

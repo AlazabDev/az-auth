@@ -1,224 +1,37 @@
-# Welcome to your Alazab Auth project
+# ALAZAB AUTH
 
-# Alazab Auth Project
+Central identity portal: React 18, TypeScript, Vite 5, Supabase Auth, PostgreSQL/RLS and Edge Functions. Arabic and English interface.
 
-Authentication system built with **React**, **Vite**, and **Supabase**.
+## Development
 
-This project provides a modern authentication interface connected to Supabase for secure user management, session handling, and database operations.
+Use Node 24 and pnpm 11.25.0 (pinned in package.json). The authoritative lockfile is pnpm-lock.yaml.
 
----
-
-## 🚀 Tech Stack
-
-### Frontend
-
-* React
-* Vite
-* JavaScript
-* CSS / Tailwind (optional)
-
-### Backend (BaaS)
-
-* Supabase
-* Supabase Auth
-* Supabase Database
-* Supabase Storage (optional)
-
----
-
-## 📂 Project Structure
-
-```id="s1"
-alazab-auth/
-│
-├── public/
-│
-├── src/
-│   ├── components/
-│   │   └── Login.jsx
-│   │   └── Register.jsx
-│   │
-│   ├── pages/
-│   │   └── Dashboard.jsx
-│   │
-│   ├── lib/
-│   │   └── supabaseClient.js
-│   │
-│   ├── App.jsx
-│   └── main.jsx
-│
-├── .env
-├── index.html
-├── package.json
-├── vite.config.js
-└── README.md
+```bash
+corepack enable
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
----
+Local UI: http://localhost:3000. Configure public client values with .env.example. Use a dedicated staging Supabase URL and publishable key for tests that contact Supabase. Never place service keys or provider secrets in VITE variables.
 
-## ⚙️ Installation
-
-Install dependencies:
-
-```bash id="s2"
-npm install
+```bash
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm build
+node --check public/az-auth-sdk.js
+deno check --node-modules-dir=manual supabase/functions/api-gateway/index.ts supabase/functions/portal-jwt/index.ts supabase/functions/notify/index.ts
 ```
 
----
+## Architecture
+- src/pages/auth: login, OTP, MFA, OAuth consent and account security.
+- src/pages/admin: users, application registry, audit and provider settings.
+- supabase/functions: identity APIs, scoped portal tokens, notifications and agents.
+- supabase/migrations: incremental changes for the existing database, not a complete database bootstrap.
+- docs/auth.alazab.com: Nginx SPA example.
+- docs/RELEASE-CHECKLIST.md: required staging, rollout and integration instructions.
 
-## ▶️ Run Development Server
+## Session model (v2)
+Email OTP is a first-factor sign-in, not proof of AAL2. Registered application launches and administrative actions require native verified TOTP/AAL2. The portal issues short-lived app-scoped tokens instead of transferring Supabase access/refresh sessions. The receiving application MUST validate issuer, expected audience, expiry, and revocation via its trusted backend. No cross-app bearer refresh credential is shared.
 
-```bash id="s3"
-npm run dev
-```
-
-Default URL:
-
-```id="s4"
-http://localhost:5173
-```
-
----
-
-## 🔑 Environment Variables
-
-Create a `.env` file in the root directory:
-
-```env id="s5"
-VITE_SUPABASE_URL=https://your-project-id.supabase.co
-VITE_SUPABASE_ANON_KEY=your-anon-key
-```
-
----
-
-## 🔌 Supabase Client Setup
-
-Create:
-
-```id="s6"
-src/lib/supabaseClient.js
-```
-
-```javascript id="s7"
-import { createClient } from '@supabase/supabase-js'
-
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
-const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY
-
-export const supabase = createClient(
-  supabaseUrl,
-  supabaseKey
-)
-```
-
----
-
-## 🔐 Features
-
-* User Registration
-* User Login
-* Logout
-* Session Management
-* Protected Routes
-* Real-time Database
-* Secure Authentication
-
----
-
-## 📦 Available Scripts
-
-```bash id="s8"
-npm run dev      # Start development server
-npm run build    # Build for production
-npm run preview  # Preview production build
-```
-
----
-
-## 🛡️ Security Notes
-
-* Never expose the **service_role key** in frontend code
-* Use `.env` for sensitive keys
-* Enable Row Level Security (RLS) in Supabase
-* Use HTTPS in production
-
----
-
-## 🌍 Deployment
-
-You can deploy this project to:
-
-* Vercel
-* Netlify
-* VPS / Ubuntu Server
-* Docker
-
----
-
-## 📌 Future Improvements
-
-* Role-based access control (RBAC)
-* Email verification
-* Password reset
-* Admin dashboard
-* Multi-tenant support
-
----
-
-## 👨‍💻 Maintained By
-
-**Alazab Team**
-
-Authentication system for internal and commercial applications.
-
----
-
-## Status
-
-```id="s9"
-Frontend: React + Vite
-Backend: Supabase
-Auth: Enabled
-Environment: Development
-Version: 1.0.0
-```
-
-## 📄 الترخيص
-
-هذا المشروع مخصص لشركة العزب للإنشاءات.
-
-## 🤝 الدعم
-
-للحصول على الدعم:
-- 📧 البريد الإلكتروني: support@uberfix.shop
-- 🌐 الموقع: https://uberfix.shop
-- 📚 التوثيق: راجع [PROJECT_STRUCTURE.md](./PROJECT_STRUCTURE.md)
-
-## 📝 ملاحظات مهمة
-
-1. **امتثال البيانات**: النظام يتوافق مع قانون حماية البيانات المصري رقم 151 لسنة 2020
-2. **الأمان**: لا تستخدم بيانات Demo في الإنتاج
-3. **الترحيلات**: ملفات `supabase/migrations/` للقراءة فقط - استخدم أدوات Supabase للتعديل
-4. **Edge Functions**: يتم نشرها تلقائياً عند التحديث
-
-## 🗺️ خارطة الطريق
-
-- [ ] تطبيق الهاتف المحمول الأصلي
-- [ ] نظام المحادثة المباشرة
-- [ ] التكامل مع بوابات الدفع
-- [ ] تقارير متقدمة وتحليلات
-- [ ] نظام نقاط الولاء
-
-<br>
-<br>
-<div align="center">
-	<a href="https://alazab.dev">
-		<picture>
-			<div style="text-align:center;">
-       <a href="https://alazab.dev" target="_blank">
-    <img src="https://al-azab.co/images/logaz.gif" alt="Alazab.Dev" height="62" style="display:inline-block;">
-		</picture>
-	</a>
-</div>
-
-
+Existing v1 integrations must be updated before deploying v2. See release checklist. SAML/SCIM are not provided by this repository; use a separately configured IdP for those protocols.
