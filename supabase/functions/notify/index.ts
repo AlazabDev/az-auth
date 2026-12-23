@@ -4,6 +4,7 @@
 
 import { rateBucket } from "../_shared/rate-limit.ts";
 import { verifiedSessionAal } from "../_shared/assurance.ts";
+import { approvedCrossAccountEmailTemplate, auditActorEmail } from "../_shared/auth-security.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 
 const corsHeaders = {
@@ -91,11 +92,11 @@ Deno.serve(async (req) => {
       return json({ ok: false, error: "invalid_json" }, 400);
     }
 
-    const title = String(body.title ?? "").replace(/[\r\n]/g, " ").trim();
-    const message = String(body.body ?? "").trim();
-    const level = LEVELS.includes(String(body.level)) ? String(body.level) : "info";
-    const category = String(body.category ?? "general").slice(0, 64);
-    const link = safeEmailLink(body.link);
+    let title = String(body.title ?? "").replace(/[\r\n]/g, " ").trim();
+    let message = String(body.body ?? "").trim();
+    let level = LEVELS.includes(String(body.level)) ? String(body.level) : "info";
+    let category = String(body.category ?? "general").slice(0, 64);
+    let link = safeEmailLink(body.link);
     const sendEmail = body.email === true;
     if (!title || title.length > 160) return json({ ok: false, error: "invalid_title" }, 400);
     if (message.length > 4000) return json({ ok: false, error: "invalid_body" }, 400);
@@ -113,6 +114,16 @@ Deno.serve(async (req) => {
       if (!target.user) return json({ ok: false, error: "user_not_found" }, 404);
       targetId = target.user.id;
       targetEmail = target.user.email ?? null;
+    }
+
+    if (sendEmail && targetId !== actor.id) {
+      const approvedTemplate = approvedCrossAccountEmailTemplate(body.template);
+      if (!approvedTemplate) return json({ ok: false, error: "approved_email_template_required" }, 403);
+      title = approvedTemplate.title;
+      message = approvedTemplate.body;
+      link = approvedTemplate.link;
+      level = "info";
+      category = "admin";
     }
 
     const channels = ["toast", ...(sendEmail ? ["email"] : [])];
@@ -167,9 +178,9 @@ Deno.serve(async (req) => {
       _category: "auth",
       _event_type: "notification_sent",
       _status: "success",
-      _actor_email: actor.email ?? null,
+      _actor_email: auditActorEmail(actor.email),
       _description: `Notification "${title}" delivered`,
-      _detail: { target_user: targetId, category, level, channels, email_status: emailStatus, channel: "notify" },
+      _detail: { actor_user_id: actor.id, target_user: targetId, category, level, channels, email_status: emailStatus, channel: "notify" },
       _ip_address: req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null,
       _user_agent: (req.headers.get("user-agent") ?? "").slice(0, 400),
     }).then(() => {}, () => {});

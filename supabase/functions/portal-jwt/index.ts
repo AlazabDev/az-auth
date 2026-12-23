@@ -11,6 +11,7 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 import { verifiedSessionAal } from "../_shared/assurance.ts";
+import { auditActorEmail } from "../_shared/auth-security.ts";
 import { signPortalJwt, verifyPortalJwt, checkPortalRecord, portalLaunchUrl } from "../_shared/portal-jwt.ts";
 
 const corsHeaders = {
@@ -65,7 +66,7 @@ async function audit(
       _category: "auth",
       _event_type: event,
       _status: status,
-      _actor_email: email,
+      _actor_email: auditActorEmail(email),
       _description: description,
       _detail: { ...detail, channel: "portal-jwt" },
       _ip_address: clientIp(req),
@@ -112,7 +113,7 @@ async function mint(
   if (appError) return { error: fail("registry_unavailable", "Application registry unavailable", 503) };
   if (!app || !canAccess(app, roles)) {
     if (app) {
-      await audit("portal_token_denied", "failure", user.email ?? null, "Portal application unavailable", req, { slug });
+      await audit("portal_token_denied", "failure", user.email ?? null, "Portal application unavailable", req, { slug, actor_user_id: user.id });
     }
     return { error: fail("application_unavailable", "Application unavailable", 404) };
   }
@@ -158,7 +159,7 @@ async function mint(
     user.email ?? null,
     `Portal JWT ${refreshedFrom ? "refreshed" : "issued"} for ${app.slug}`,
     req,
-    { slug: app.slug, jti },
+    { slug: app.slug, jti, actor_user_id: user.id },
   );
 
   return {

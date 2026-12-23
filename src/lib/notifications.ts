@@ -19,6 +19,8 @@ export type NotifyOptions = {
   persist?: boolean;
   /** Target another user — admins only. */
   userId?: string;
+  /** Approved template required for email sent to another account. */
+  template?: "role_changed";
 };
 
 export type NotificationRow = {
@@ -57,6 +59,7 @@ export async function notify(options: NotifyOptions): Promise<{ id?: string; ema
     email = false,
     persist = email,
     userId,
+    template,
   } = options;
 
   if (withToast && !userId) showToast(level, title, body);
@@ -64,7 +67,7 @@ export async function notify(options: NotifyOptions): Promise<{ id?: string; ema
 
   try {
     const { data, error } = await supabase.functions.invoke("notify", {
-      body: { title, body, level, category, link, email, user_id: userId },
+      body: { title, body, level, category, link, email, user_id: userId, template },
     });
     if (error) throw error;
     const payload = data as { ok: boolean; data?: { id: string; email_status: string | null } };

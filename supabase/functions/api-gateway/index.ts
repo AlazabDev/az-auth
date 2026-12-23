@@ -4,6 +4,7 @@
 
 import { rateBucket } from "../_shared/rate-limit.ts";
 import { verifiedSessionAal } from "../_shared/assurance.ts";
+import { auditActorEmail, authRedirectFor } from "../_shared/auth-security.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 
 const corsHeaders = {
@@ -93,7 +94,7 @@ async function audit(
       _category: "auth",
       _event_type: event,
       _status: status,
-      _actor_email: email,
+      _actor_email: auditActorEmail(email),
       _description: description,
       _detail: { ...detail, channel: "api-gateway" },
       _ip_address: clientIp(req),
@@ -135,11 +136,10 @@ async function handle(req: Request, path: string, requestId: string): Promise<Re
       if (!await rateLimit(`otp:${ip}`, 5, 60_000) || !await rateLimit(`otp:${email}`, 3, 60_000))
         return fail("rate_limited", "Too many code requests. Try again in a minute.", requestId, 429);
 
-      const redirectTo = typeof body.redirect_to === "string" ? body.redirect_to : undefined;
       const anon = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false } });
       const { error } = await anon.auth.signInWithOtp({
         email,
-        options: { emailRedirectTo: redirectTo },
+        options: { emailRedirectTo: authRedirectFor("otp", body.redirect_to) },
       });
       if (error) {
         await audit("otp_requested", "failure", email, error.message, req);
@@ -212,10 +212,10 @@ async function handle(req: Request, path: string, requestId: string): Promise<Re
       if (!await rateLimit(`reset:${ip}`, 5, 300_000) || !await rateLimit(`reset-email:${email}`, 3, 300_000))
         return fail("rate_limited", "Too many reset requests", requestId, 429);
 
-      const redirectTo =
-        typeof body.redirect_to === "string" ? body.redirect_to : `${url.origin}/reset-password`;
       const anon = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false } });
-      await anon.auth.resetPasswordForEmail(email, { redirectTo });
+      await anon.auth.resetPasswordForEmail(email, {
+        redirectTo: authRedirectFor("passwordReset", body.redirect_to),
+      });
       await audit("password_reset", "success", email, "Password reset link requested", req);
       // Always success — never reveal whether the account exists.
       return ok({ sent: true }, requestId);
@@ -357,10 +357,10 @@ const OPENAPI = {
   endpoints: [
     { method: "GET", path: "/v1/health", auth: false, description: "Service health probe" },
     { method: "GET", path: "/v1/openapi", auth: false, description: "This document" },
-    { method: "POST", path: "/v1/auth/otp/request", auth: false, body: { email: "string", redirect_to: "string?" } },
+    { method: "POST", path: "/v1/auth/otp/request", auth: false, body: { email: "string" }, description: "Always returns to the central authentication portal" },
     { method: "POST", path: "/v1/auth/otp/verify", auth: false, body: { email: "string", token: "6 digits" } },
     { method: "POST", path: "/v1/auth/password/login", auth: false, body: { email: "string", password: "string" } },
-    { method: "POST", path: "/v1/auth/password/reset", auth: false, body: { email: "string", redirect_to: "string?" } },
+    { method: "POST", path: "/v1/auth/password/reset", auth: false, body: { email: "string" }, description: "Always returns to the central password-reset page" },
     { method: "POST", path: "/v1/auth/logout", auth: true, body: { scope: "local | global" } },
     { method: "GET", path: "/v1/me", auth: true, description: "User, roles, MFA state and profile" },
     { method: "GET", path: "/v1/apps", auth: true, description: "RBAC-filtered app registry" },

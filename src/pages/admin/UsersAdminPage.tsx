@@ -91,6 +91,7 @@ const UsersAdminPage = () => {
       level: "info",
       category: "admin",
       email: true,
+      template: "role_changed",
       link: `${window.location.origin}/dashboard`,
     });
     if (res.emailStatus === "sent") notifySuccess("تم إرسال الإشعار بالبريد", user.email ?? "");
