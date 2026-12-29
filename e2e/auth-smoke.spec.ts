@@ -46,3 +46,16 @@ test("guest support opens an isolated secure form without navigation or AI", asy
   await page.getByRole("button",{name:"Close",exact:true}).click();
   await expect(page.locator("#support-target")).toHaveCount(0);
 });
+
+test("login language and verification cooldown remain usable without live services", async ({ page }) => {
+  await page.route("**/*", route => new URL(route.request().url()).origin === "http://127.0.0.1:3000" ? route.continue() : route.abort());
+  await page.goto("/auth/login");
+  await page.getByRole("button", { name: "English", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await page.goto("/auth/verify?email=test%40example.invalid");
+  await expect(page.getByRole("button", { name: /Resend Code/ })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Confirm", exact: true })).toBeDisabled();
+  await expect(page.getByRole("textbox", { name: "Enter Verification Code" })).toBeVisible();
+  await page.getByRole("button", { name: "العربية", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+});

@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { checkPortalRecord, portalLaunchUrl, signPortalJwt, verifyPortalJwt, type PortalClaims } from "../../supabase/functions/_shared/portal-jwt";
+import { checkPortalRecord, portalLaunchUrl, validatePortalDestination, samePortalBinding, signPortalJwt, verifyPortalJwt, type PortalClaims } from "../../supabase/functions/_shared/portal-jwt";
 import { rateBucket } from "../../supabase/functions/_shared/rate-limit";
-import { verifiedSessionAal } from "../../supabase/functions/_shared/assurance";
+import { verifiedSessionAal, verifiedSessionId } from "../../supabase/functions/_shared/assurance";
 const now = 2_000_000_000;
 const secret = "local-only-test-secret-with-32-bytes";
 const claims: PortalClaims = { iss: "https://auth.example.test", aud: "app-a", app: "app-a", sub: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa", jti: "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb", roles: ["read_only"], iat: now, nbf: now, exp: now + 900 };
@@ -52,4 +52,19 @@ it("rate bucket identifiers are deterministic and separate contexts", async () =
   expect(hash).toMatch(/^[0-9a-f]{64}$/);
   expect(await rateBucket("otp:synthetic")).toBe(hash);
   expect(await rateBucket("verify:synthetic")).not.toBe(hash);
+});
+
+it("binds portal tokens to a verified central session and exact application identity", () => {
+  const sid="11111111-1111-4111-8111-111111111111";
+  const token="header."+Buffer.from(JSON.stringify({session_id:sid})).toString("base64url")+".signature";
+  expect(verifiedSessionId(token)).toBe(sid);
+  expect(verifiedSessionId("bad")).toBeNull();
+  expect(samePortalBinding({auth_session_id:sid,application_id:"app"}, "app")).toBe(true);
+  expect(samePortalBinding({auth_session_id:null,application_id:"app"}, "app")).toBe(false);
+  expect(samePortalBinding({auth_session_id:sid,application_id:"old"}, "app")).toBe(false);
+});
+it("rejects cross-origin and unsafe registered redirects", () => {
+  expect(validatePortalDestination("https://app.example.test","https://app.example.test/callback")).toBe("https://app.example.test/callback");
+  expect(()=>validatePortalDestination("https://app.example.test","https://other.example.test")).toThrow();
+  expect(()=>validatePortalDestination("https://app.example.test","http://app.example.test")).toThrow();
 });

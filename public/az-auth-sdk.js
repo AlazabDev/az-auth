@@ -9,13 +9,14 @@
   }
   var cfg = { portal: attr("portal", "https://auth.alazab.com"), app: attr("app", ""), supabaseUrl: attr("supabase-url", ""), publicKey: attr("supabase-anon-key", ""), autoRequire: String(attr("auto-require", false)) === "true" };
   var storageKey = "az.portal.v2." + cfg.app, event = "az-auth:session", session = null;
-  var ready = false;
+  var ready = false, generation = 0, lastVerified = 0;
   function publish(value) {
     session = value;
+    lastVerified = value ? Date.now() : 0;
     try { if (value) sessionStorage.setItem(storageKey, value.token); else sessionStorage.removeItem(storageKey); } catch (_) { /* storage may be unavailable */ }
     window.dispatchEvent(new CustomEvent(event, { detail: { session: value } }));
   }
-  function getSession() { return session && session.expires_at * 1000 > Date.now() ? session : null; }
+  function getSession() { return session && session.expires_at * 1000 > Date.now() && Date.now() - lastVerified < 60000 ? session : null; }
   function buildLoginUrl() { return cfg.portal + "/auth/login?app=" + encodeURIComponent(cfg.app); }
   function login() { if (cfg.app) window.location.assign(buildLoginUrl()); }
   function requireAuth() { var current = getSession(); if (!current && ready) login(); return current; }
@@ -38,23 +39,42 @@
       window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
     }
     if (!token) { try { token = sessionStorage.getItem(storageKey); } catch (_) { /* unavailable */ } }
+    var attempt = ++generation;
     return verify(token).then(function (value) {
+      if (generation !== attempt) return null;
       ready = true; publish(value);
       // On verification failure, stop rather than create an endless redirect loop after a handoff.
       if (!token && cfg.autoRequire) requireAuth();
       return value;
     });
   }
-  function signOut() { publish(null); return Promise.resolve(); }
+  function revalidate() {
+    var current = session, attempt = generation;
+    if (!current) return Promise.resolve(null);
+    return verify(current.token).then(function (value) {
+      if (generation !== attempt || session !== current) return null;
+      publish(value); return value;
+    });
+  }
+  function signOut() {
+    var current = session; generation++; publish(null);
+    if (!current || !cfg.supabaseUrl || !cfg.publicKey) return Promise.resolve();
+    return fetch(cfg.supabaseUrl.replace(/\/+$/, "") + "/functions/v1/portal-jwt/revoke", {
+      method:"POST",cache:"no-store",headers:{"Content-Type":"application/json",apikey:cfg.publicKey,Authorization:"Bearer "+cfg.publicKey},
+      body:JSON.stringify({token:current.token,audience:cfg.app})
+    }).then(function(res){if (!res.ok) throw new Error("remote_revoke_failed"); return res.json();})
+      .then(function(res){if (!res.ok || !res.data || !res.data.revoked) throw new Error("remote_revoke_failed");});
+  }
   function onSession(cb) {
     var listener = function (e) { cb(e.detail.session); };
     window.addEventListener(event, listener);
     return function () { window.removeEventListener(event, listener); };
   }
   window.AlazabAuth = {
-    version: "2.0.0", config: cfg, init: init, requireAuth: requireAuth, getSession: getSession,
-    getUser: function () { var current = getSession(); return current ? verify(current.token).then(function (value) { publish(value); return value && value.user; }) : Promise.resolve(null); },
+    version: "2.1.0", config: cfg, init: init, requireAuth: requireAuth, getSession: getSession,
+    getUser: function () { return revalidate().then(function(value){return value && value.user;}); }, revalidate: revalidate,
     isExpired: function () { return !getSession(); }, login: login, buildLoginUrl: buildLoginUrl, signOut: signOut, onSession: onSession
   };
   window.AlazabAuth.ready = init();
+  window.setInterval(function(){if(session) void revalidate();},30000);
 })();

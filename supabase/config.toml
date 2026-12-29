@@ -9,3 +9,7 @@ verify_jwt = false
 # MCP authenticates its own dedicated server credential, not a user JWT.
 [functions.az-auth-mcp]
 verify_jwt = false
+
+# Portal verification is application-token based; issue/refresh verify native Auth internally.
+[functions.portal-jwt]
+verify_jwt = false

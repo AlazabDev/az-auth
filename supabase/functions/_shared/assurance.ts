@@ -7,3 +7,11 @@ export function verifiedSessionAal(token: string): "aal1" | "aal2" | null {
     return claims.aal === "aal2" || claims.aal === "aal1" ? claims.aal : null;
   } catch { return null; }
 }
+
+// Read only after getUser has verified the exact JWT.
+export function verifiedSessionId(token: string): string | null {
+  try {
+    const claim = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).session_id;
+    return typeof claim === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(claim) ? claim : null;
+  } catch { return null; }
+}

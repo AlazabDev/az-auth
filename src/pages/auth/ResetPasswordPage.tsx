@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getRecoveryUserId, supabase } from "@/integrations/supabase/client";
 import { logAuthEvent } from "@/lib/audit";
+import { authFeedback } from "@/lib/auth-feedback";
 import { toast } from "sonner";
 
 const ResetPasswordPage = () => {
@@ -64,7 +65,7 @@ const ResetPasswordPage = () => {
         navigate("/auth/login", { replace: true });
       }
     } catch (err: any) {
-      toast.error(err.message || (ar ? "تعذر تحديث كلمة المرور" : "Could not update password"));
+      toast.error(authFeedback(err, ar ? "ar" : "en", "reset"));
     } finally {
       setLoading(false);
     }

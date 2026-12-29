@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { authFeedback } from "@/lib/auth-feedback";
 import { toast } from "sonner";
 import { logAuthEvent } from "@/lib/audit";
 
@@ -19,7 +20,7 @@ export async function signInWithProvider(provider: OAuthProvider): Promise<boole
     options: { redirectTo: `${window.location.origin}/auth/success`, scopes: cfg.scopes },
   });
   if (error) {
-    toast.error(`${cfg.label}: ${error.message}`);
+    toast.error(authFeedback(error, document.documentElement.lang));
     return false;
   }
   logAuthEvent({ event: "provider_used", description: `${cfg.label} OAuth`, detail: { provider } }).catch(() => undefined);
@@ -29,7 +30,7 @@ export async function signInWithProvider(provider: OAuthProvider): Promise<boole
 export function normalizePhone(phone: string): string {
   const normalized = phone.replace(/[\s-]/g, "");
   if (!/^\+[1-9]\d{7,14}$/.test(normalized)) {
-    throw new Error("أدخل الرقم بالصيغة الدولية مثل +201XXXXXXXXX");
+    throw Object.assign(new Error("Invalid phone format"), { name: "InvalidPhoneError" });
   }
   return normalized;
 }
