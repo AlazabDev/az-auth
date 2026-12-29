@@ -1,7 +1,7 @@
 name: Verify AZ Auth
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
 permissions:
   contents: read
@@ -20,6 +20,8 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: node --check public/az-auth-sdk.js
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright test
   edge:
     runs-on: ubuntu-latest
     steps:
@@ -33,3 +35,4 @@ jobs:
         with:
           deno-version: v2.x
       - run: deno check --node-modules-dir=manual supabase/functions/api-gateway/index.ts supabase/functions/portal-jwt/index.ts supabase/functions/notify/index.ts
+      - run: deno test --node-modules-dir=manual supabase/functions/api-gateway/security.test.ts

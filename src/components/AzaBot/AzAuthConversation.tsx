@@ -7,6 +7,11 @@ import { Button } from "@/components/ui/button";
 type Mode = "text" | "voice";
 type Message = { role: "user" | "assistant"; text: string };
 
+// Current SDK returns void; tolerate synchronous errors and older async implementations.
+async function endSafely(endSession: () => void | Promise<void>) {
+  try { await endSession(); } catch { /* cleanup must not interrupt the UI */ }
+}
+
 export default function AzAuthConversation({ onFallback }: { onFallback: () => void }) {
   const { lang } = useLanguage();
   const ar = lang === "ar";
@@ -30,7 +35,7 @@ export default function AzAuthConversation({ onFallback }: { onFallback: () => v
     const { data: { subscription } } = supabase.auth.onAuthStateChange(event => {
       if (event === "SIGNED_OUT" || event === "SIGNED_IN") {
         generation.current++;
-        void end.current().catch(() => {});
+        void endSafely(end.current);
         setMessages([]);
         setInput("");
       }
@@ -39,7 +44,7 @@ export default function AzAuthConversation({ onFallback }: { onFallback: () => v
       mounted.current = false;
       generation.current++;
       subscription.unsubscribe();
-      void end.current().catch(() => {});
+      void endSafely(end.current);
     };
   }, []);
 
@@ -77,8 +82,8 @@ export default function AzAuthConversation({ onFallback }: { onFallback: () => v
     <div className="flex flex-wrap gap-2">
       <Button disabled={busy || conversation.status !== "disconnected"} onClick={() => void start("text")}>{ar ? "محادثة نصية" : "Text chat"}</Button>
       <Button disabled={busy || conversation.status !== "disconnected"} onClick={() => void start("voice")}>{ar ? "محادثة صوتية" : "Voice chat"}</Button>
-      <Button variant="outline" onClick={() => { generation.current++; void end.current().catch(() => {}); onFallback(); }}>{ar ? "المساعدة البديلة" : "Alternative support"}</Button>
-      {conversation.status === "connected" && <Button variant="outline" onClick={() => { generation.current++; void end.current().catch(() => {}); }}>{ar ? "إنهاء" : "End"}</Button>}
+      <Button variant="outline" onClick={() => { generation.current++; void endSafely(end.current); onFallback(); }}>{ar ? "المساعدة البديلة" : "Alternative support"}</Button>
+      {conversation.status === "connected" && <Button variant="outline" onClick={() => { generation.current++; void endSafely(end.current); }}>{ar ? "إنهاء" : "End"}</Button>}
     </div>
     <p role="status" className="text-xs">{conversation.status}</p>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

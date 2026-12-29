@@ -1,4 +1,4 @@
-import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { deepStrictEqual as assertEquals } from "node:assert/strict";
 import {
   approvedCrossAccountEmailTemplate,
   auditActorEmail,
@@ -7,6 +7,8 @@ import {
 } from "../_shared/auth-security.ts";
 
 Deno.test("auth redirects always use the trusted portal callbacks", () => {
+  assertEquals(TRUSTED_AUTH_REDIRECTS.otp, "https://auth.alazab.com/auth/success");
+  assertEquals(TRUSTED_AUTH_REDIRECTS.passwordReset, "https://auth.alazab.com/auth/reset-password");
   assertEquals(
     authRedirectFor("otp", "https://attacker.example/collect"),
     TRUSTED_AUTH_REDIRECTS.otp,
@@ -26,7 +28,7 @@ Deno.test("approved cross-account email uses fixed reviewed content", () => {
   assertEquals(approvedCrossAccountEmailTemplate("role_changed"), {
     title: "تحديث في صلاحيات حسابك",
     body: "تم تحديث صلاحيات حسابك في بوابة المصادقة المركزية لشركة العزب.",
-    link: "https://az-auth.lovable.app/dashboard",
+    link: "https://auth.alazab.com/dashboard",
   });
 });
 
