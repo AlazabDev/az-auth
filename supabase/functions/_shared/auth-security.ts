@@ -1,6 +1,6 @@
 export const TRUSTED_AUTH_REDIRECTS = {
-  otp: "https://az-auth.lovable.app/auth/success",
-  passwordReset: "https://az-auth.lovable.app/auth/reset-password",
+  otp: "https://auth.alazab.com/auth/success",
+  passwordReset: "https://auth.alazab.com/auth/reset-password",
 } as const;
 
 export function authRedirectFor(
@@ -14,7 +14,7 @@ const APPROVED_CROSS_ACCOUNT_EMAIL_TEMPLATES = {
   role_changed: {
     title: "تحديث في صلاحيات حسابك",
     body: "تم تحديث صلاحيات حسابك في بوابة المصادقة المركزية لشركة العزب.",
-    link: "https://az-auth.lovable.app/dashboard",
+    link: "https://auth.alazab.com/dashboard",
   },
 } as const;
 

@@ -2,6 +2,13 @@
 
 This branch changes authentication contracts. Do not deploy it to the live portal until staging acceptance and the receiving apps have been updated.
 
+## Independent portal rollout
+- The application uses the direct Supabase client and its normal origin-local session storage. Existing sessions on other origins are not transferable; users sign in again when moving to the canonical portal.
+- Before deploying, confirm the Supabase Auth Site URL, exact redirect allowlist, email templates, and OAuth/provider configuration support `https://auth.alazab.com` and the approved staging environment. Verify actual email OTP and password recovery end to end.
+- Deploy the updated API gateway and notification functions together with the frontend after approval: trusted OTP/recovery callbacks and security notification destinations now target the canonical portal.
+- Remove retired preview origins and project synchronization/deployment connections only after verifying that no other application depends on them. Do not remove shared database resources or users.
+- The `dev` workflow executes verification only; it does not deploy. Production rollout requires the maintainer's review and explicit approval.
+
 ## Database
 The migration history depends on an existing Supabase schema. First export schema-only from an authorized staging/source project; compare definitions, roles, grants, policies and current migration history. Existing tables/functions must exist, including adp_user_roles, app_role, is_admin and log_security_event. Do not use db reset or push migrations against production until reviewed.
 Apply the two new migrations in staging: auth_assurance and auth_rate_limits. Verify the AAL2 restrictions, last-owner protection and the distributed rate RPC with dedicated test users. Schedule retention for rate buckets older than 24 hours using the project's approved scheduler (never run cleanup against unrelated tables). Access policy for other legacy tables/RPCs needs an inventory and review.

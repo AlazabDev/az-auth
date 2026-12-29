@@ -43,10 +43,4 @@ export default tseslint.config(
       "no-empty": "off",
     },
   },
-  {
-    files: ["src/integrations/supabase/previewAuthStorage.ts"],
-    rules: {
-      "prefer-const": "off",
-    },
-  },
 );

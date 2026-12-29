@@ -21,6 +21,9 @@ pnpm test
 pnpm build
 node --check public/az-auth-sdk.js
 deno check --node-modules-dir=manual supabase/functions/api-gateway/index.ts supabase/functions/portal-jwt/index.ts supabase/functions/notify/index.ts
+deno test --node-modules-dir=manual supabase/functions/api-gateway/security.test.ts
+pnpm exec playwright install chromium
+pnpm exec playwright test
 ```
 
 ## Architecture

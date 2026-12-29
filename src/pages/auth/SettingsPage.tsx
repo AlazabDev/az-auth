@@ -102,10 +102,10 @@ const SettingsPage = () => {
             <p className="text-muted-foreground text-sm">{t("settings.subtitle")}</p>
           </div>
           <Button asChild className="gap-2">
-            <a href="https://lovable.dev/projects/7c862ca7-0c75-4c9c-865e-302892e38c85" target="_blank" rel="noopener noreferrer">
+            <Link to="/admin/settings">
               <ExternalLink className="w-4 h-4" />
-              {t("settings.openCloud")}
-            </a>
+              {t("settings.openHealth")}
+            </Link>
           </Button>
         </motion.div>
 
