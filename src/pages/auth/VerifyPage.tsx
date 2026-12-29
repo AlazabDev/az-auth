@@ -6,11 +6,13 @@ import { Button } from "@/components/ui/button";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { supabase } from "@/integrations/supabase/client";
+import { useResendCooldown } from "@/hooks/use-resend-cooldown";
+import { authFeedback } from "@/lib/auth-feedback";
 import { toast } from "sonner";
 import { logAuthEvent } from "@/lib/audit";
 
 const VerifyPage = () => {
-  const { t, dir } = useLanguage();
+  const { t, dir, lang, toggleLang } = useLanguage();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const email = searchParams.get("email") || "";
@@ -20,7 +22,7 @@ const VerifyPage = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const [resending, setResending] = useState(false);
-  const [resendUntil, setResendUntil] = useState(0);
+  const { seconds, restart } = useResendCooldown();
   const Arrow = dir === "rtl" ? ArrowRight : ArrowLeft;
 
   useEffect(() => {
@@ -28,7 +30,7 @@ const VerifyPage = () => {
   }, [target, navigate]);
 
   const handleVerify = async () => {
-    if (otp.length !== 6 || !target) return;
+    if (!/^\d{6}$/.test(otp) || !target || loading || resending) return;
     setLoading(true);
     setError(false);
     try {
@@ -53,7 +55,7 @@ const VerifyPage = () => {
 
   const handleResend = async () => {
     if (!target || loading || resending) return;
-    if (Date.now() < resendUntil) { toast.error(t("otp.resend.wait")); return; }
+    if (seconds > 0) { toast.error(t("otp.resend.wait")); return; }
     setResending(true);
     try {
       const { error } = await supabase.auth.signInWithOtp(
@@ -63,10 +65,10 @@ const VerifyPage = () => {
       );
       if (error) throw error;
       await logAuthEvent({ event: "otp_requested", email: email || undefined, description: "Code resent" });
-      setResendUntil(Date.now() + 60_000);
+      restart();
       toast.success(t("otp.check.resent"));
-    } catch {
-      toast.error("Error resending code");
+    } catch (err) {
+      toast.error(authFeedback(err, lang, "code"));
     } finally {
       setResending(false);
     }
@@ -82,6 +84,7 @@ const VerifyPage = () => {
         </Link>
       </div>
 
+      <Button variant="outline" size="sm" className="absolute top-6 end-6 z-20" onClick={toggleLang}>{lang === "ar" ? "English" : "العربية"}</Button>
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
@@ -102,6 +105,10 @@ const VerifyPage = () => {
         <div className="flex justify-center" dir="ltr">
           <InputOTP
             maxLength={6}
+            aria-label={t("otp.verify.title")}
+            pattern="^[0-9]+$"
+            disabled={loading || resending}
+            autoComplete="one-time-code"
             value={otp}
             onChange={(val) => { setOtp(val); setError(false); }}
           >
@@ -123,6 +130,7 @@ const VerifyPage = () => {
           <motion.p
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
+            role="alert"
             className="text-destructive text-sm"
           >
             {t("otp.verify.error")}
@@ -132,7 +140,7 @@ const VerifyPage = () => {
         <div className="space-y-3">
           <Button
             onClick={handleVerify}
-            disabled={otp.length !== 6 || loading}
+            disabled={!/^\d{6}$/.test(otp) || loading || resending}
             className="w-full h-12 text-base rounded-xl shadow-md"
           >
             {loading ? (
@@ -142,9 +150,9 @@ const VerifyPage = () => {
             )}
           </Button>
 
-          <Button variant="ghost" disabled={resending || loading} onClick={handleResend} className="w-full gap-2">
+          <Button variant="ghost" disabled={resending || loading || seconds > 0} onClick={handleResend} className="w-full gap-2">
             <RefreshCw className="w-4 h-4" />
-            {t("otp.verify.resend")}
+            {t("otp.verify.resend")}{seconds > 0 ? ` (${seconds}s)` : ""}
           </Button>
         </div>
       </motion.div>

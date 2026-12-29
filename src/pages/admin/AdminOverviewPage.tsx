@@ -1,142 +1,58 @@
-import { motion } from "framer-motion";
-import { Shield, Webhook, Users, ArrowUpRight, Boxes, ScrollText, Loader2 } from "lucide-react";
-import { Link } from "react-router-dom";
-import { useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import {Shield,Webhook,Users,ArrowUpRight,Boxes,ScrollText,RefreshCw,Activity} from "lucide-react";
+import {Link} from "react-router-dom";
+import {useEffect,useRef,useState,useCallback} from "react";
+import {supabase} from "@/integrations/supabase/client";
+import {useLanguage} from "@/contexts/LanguageContext";
+import {Button} from "@/components/ui/button";
+import {verifiedCount,countRatio} from "@/lib/operations";
+type Stats={providers:number|null;enabled:number|null;apps:number|null;active:number|null;profiles:number|null;webhooks:number|null;events:number|null;failed:number|null};
 
-type Stats = {
-  providersEnabled: number;
-  providersTotal: number;
-  apps: number;
-  appsActive: number;
-  users: number;
-  webhooks: number;
-  authEvents24h: number;
-  failed24h: number;
-};
-
-const AdminOverviewPage = () => {
-  const [stats, setStats] = useState<Stats | null>(null);
-
-  useEffect(() => {
-    (async () => {
-      const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-      const [providers, providersOn, apps, appsOn, users, wh, events, failed] = await Promise.all([
-        supabase.from("auth_providers").select("*", { count: "exact", head: true }),
-        supabase.from("auth_providers").select("*", { count: "exact", head: true }).eq("enabled", true),
-        supabase.from("sso_apps").select("id", { count: "exact", head: true }),
-        supabase.from("sso_apps").select("id", { count: "exact", head: true }).eq("is_active", true),
-        supabase.from("adp_profiles").select("*", { count: "exact", head: true }),
-        supabase.from("webhook_endpoints").select("*", { count: "exact", head: true }),
-        supabase.from("adp_security_events").select("*", { count: "exact", head: true }).eq("category", "auth").gte("created_at", since),
-        supabase.from("adp_security_events").select("*", { count: "exact", head: true }).eq("category", "auth").eq("status", "failure").gte("created_at", since),
+export default function AdminOverviewPage(){
+  const {lang}=useLanguage(),ar=lang==="ar";
+  const [stats,setStats]=useState<Stats|null>(null);
+  const [busy,setBusy]=useState(true);
+  const [checked,setChecked]=useState<Date|null>(null);
+  const ref=useRef<AbortController|null>(null);
+  const load=useCallback(async()=>{
+    if(ref.current)return;
+    const c=new AbortController();ref.current=c;setBusy(true);
+    const timer=window.setTimeout(()=>c.abort(),10000);
+    const since=new Date(Date.now()-86400000).toISOString();
+    try{
+      const q=await Promise.all([
+        supabase.from("auth_providers").select("*",{count:"exact",head:true}).abortSignal(c.signal),
+        supabase.from("auth_providers").select("*",{count:"exact",head:true}).eq("enabled",true).abortSignal(c.signal),
+        supabase.from("sso_apps").select("id",{count:"exact",head:true}).abortSignal(c.signal),
+        supabase.from("sso_apps").select("id",{count:"exact",head:true}).eq("is_active",true).abortSignal(c.signal),
+        supabase.from("adp_profiles").select("*",{count:"exact",head:true}).abortSignal(c.signal),
+        supabase.from("webhook_endpoints").select("*",{count:"exact",head:true}).abortSignal(c.signal),
+        supabase.from("adp_security_events").select("*",{count:"exact",head:true}).eq("category","auth").gte("created_at",since).abortSignal(c.signal),
+        supabase.from("adp_security_events").select("*",{count:"exact",head:true}).eq("category","auth").eq("status","failure").gte("created_at",since).abortSignal(c.signal),
       ]);
-      setStats({
-        providersTotal: providers.count ?? 0,
-        providersEnabled: providersOn.count ?? 0,
-        apps: apps.count ?? 0,
-        appsActive: appsOn.count ?? 0,
-        users: users.count ?? 0,
-        webhooks: wh.count ?? 0,
-        authEvents24h: events.count ?? 0,
-        failed24h: failed.count ?? 0,
-      });
-    })();
-  }, []);
-
-  if (!stats) {
-    return (
-      <div className="min-h-[40vh] grid place-items-center">
-        <Loader2 className="w-5 h-5 animate-spin text-primary" />
-      </div>
-    );
-  }
-
-  const cards = [
-    {
-      icon: Shield,
-      label: "مزوّدو المصادقة المفعّلون",
-      value: `${stats.providersEnabled} / ${stats.providersTotal}`,
-      to: "/admin/auth",
-      color: "text-primary bg-primary/10",
-    },
-    {
-      icon: Boxes,
-      label: "الأنظمة المرتبطة (نشطة)",
-      value: `${stats.appsActive} / ${stats.apps}`,
-      to: "/admin/apps",
-      color: "text-sky-500 bg-sky-500/10",
-    },
-    {
-      icon: Users,
-      label: "المستخدمون",
-      value: `${stats.users}`,
-      to: "/admin/audit",
-      color: "text-emerald-500 bg-emerald-500/10",
-    },
-    {
-      icon: ScrollText,
-      label: "أحداث مصادقة (24 ساعة)",
-      value: `${stats.authEvents24h}`,
-      to: "/admin/audit",
-      color: "text-amber-500 bg-amber-500/10",
-    },
-    {
-      icon: Shield,
-      label: "محاولات فاشلة (24 ساعة)",
-      value: `${stats.failed24h}`,
-      to: "/admin/audit",
-      color: "text-destructive bg-destructive/10",
-    },
-    {
-      icon: Webhook,
-      label: "نقاط الهوكات",
-      value: `${stats.webhooks}`,
-      to: "/admin/webhooks",
-      color: "text-violet-500 bg-violet-500/10",
-    },
+      const [providers,enabled,apps,active,profiles,webhooks,events,failed]=q.map(verifiedCount);
+      if(ref.current===c)setStats({providers,enabled,apps,active,profiles,webhooks,events,failed});
+    }catch{if(ref.current===c)setStats(null);}
+    finally{window.clearTimeout(timer);if(ref.current===c){ref.current=null;setBusy(false);setChecked(new Date());}}
+  },[]);
+  useEffect(()=>{void load();return()=>{const c=ref.current;ref.current=null;c?.abort();};},[load]);
+  const unavailable=!stats||Object.values(stats).some(n=>n===null);
+  const show=(n:number|null|undefined)=>n==null?"—":n.toLocaleString(ar?"ar-EG":"en");
+  const cards=[
+    {icon:Shield,label:ar?"المزوّدون في السجل (مفعّلون)":"Registry providers (enabled)",value:stats?countRatio(stats.enabled,stats.providers):"—",to:"/admin/auth"},
+    {icon:Boxes,label:ar?"التطبيقات المسجلة (نشطة)":"Registered apps (active)",value:stats?countRatio(stats.active,stats.apps):"—",to:"/admin/apps"},
+    {icon:Users,label:ar?"ملفات المستخدمين المتاحة":"Accessible user profiles",value:show(stats?.profiles),to:"/admin/users"},
+    {icon:ScrollText,label:ar?"أحداث المصادقة · 24 ساعة":"Auth events · 24 hours",value:show(stats?.events),to:"/admin/audit"},
+    {icon:Shield,label:ar?"أحداث فشل المصادقة · 24 ساعة":"Auth failure events · 24 hours",value:show(stats?.failed),to:"/admin/audit"},
+    {icon:Webhook,label:ar?"نقاط Webhooks المسجلة":"Registered webhooks",value:show(stats?.webhooks),to:"/admin/webhooks"}
   ];
-
-  return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="font-heading font-extrabold text-3xl text-foreground">بوابة المصادقة المركزية</h1>
-        <p className="text-muted-foreground mt-2 text-sm">
-          كل الأرقام أدناه مقروءة مباشرة من قاعدة بيانات Supabase الفعلية لهذا المشروع.
-        </p>
-      </div>
-
-      <div className="grid md:grid-cols-3 gap-4">
-        {cards.map((c, i) => (
-          <motion.div key={c.label} initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }}>
-            <Link
-              to={c.to}
-              className="block p-5 rounded-2xl border border-border/50 bg-card hover:shadow-lg hover:border-primary/30 transition-all group"
-            >
-              <div className="flex items-start justify-between mb-4">
-                <div className={`w-11 h-11 rounded-xl grid place-items-center ${c.color}`}>
-                  <c.icon className="w-5 h-5" />
-                </div>
-                <ArrowUpRight className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
-              </div>
-              <p className="text-sm text-muted-foreground">{c.label}</p>
-              <p className="font-heading font-bold text-2xl text-foreground mt-1">{c.value}</p>
-            </Link>
-          </motion.div>
-        ))}
-      </div>
-
-      <div className="rounded-2xl border border-border/50 bg-card p-6">
-        <h3 className="font-heading font-bold text-lg mb-3">اختصارات سريعة</h3>
-        <ul className="space-y-2 text-sm">
-          <li>• <Link to="/admin/auth" className="text-primary hover:underline">مزوّدو تسجيل الدخول</Link> — Google, Microsoft, Email OTP.</li>
-          <li>• <Link to="/admin/apps" className="text-primary hover:underline">سجل التطبيقات (App Registry)</Link> — slug / redirect / الأدوار المصرح لها.</li>
-          <li>• <Link to="/admin/audit" className="text-primary hover:underline">سجل تدقيق المصادقة</Link> — الدخول والخروج والرموز.</li>
-          <li>• <a href="https://supabase.com/dashboard/project/bxuhcbfdoaflsgbxiqei/auth/providers" target="_blank" rel="noreferrer" className="text-primary hover:underline">لوحة Supabase Auth Providers</a></li>
-        </ul>
-      </div>
+  return <div className="space-y-6">
+    <header className="flex flex-wrap items-center justify-between gap-4"><div><h1 className="font-heading font-bold text-2xl md:text-3xl">{ar?"بوابة المصادقة المركزية":"Central authentication"}</h1><p className="text-muted-foreground text-sm mt-2">{ar?"بيانات السجل المتاحة وفق صلاحيات الجلسة":"Registry data visible to this session"}</p></div><Button variant="outline" disabled={busy} onClick={()=>void load()}><RefreshCw className={`w-4 h-4 me-2 ${busy?"animate-spin":""}`}/>{ar?"تحديث":"Refresh"}</Button></header>
+    <div aria-live="polite" className="text-xs text-muted-foreground">{busy?(ar?"جارٍ التحميل…":"Loading…"):(ar?"آخر تحديث: ":"Last refresh: ")+(checked?.toLocaleString(ar?"ar-EG":"en")??"—")}</div>
+    {!busy&&unavailable&&<p role="alert" className="rounded-xl border border-health-warning/40 p-3 text-sm text-health-warning">{ar?"بعض البيانات غير متاحة؛ لا يعني الرمز — أن القيمة صفر.":"Some data is unavailable; — does not mean zero."}</p>}
+    <Link to="/admin/operations" className="flex items-center justify-between gap-3 rounded-2xl border bg-card p-5 hover:border-primary/40"><div className="flex gap-3 items-center"><Activity className="w-6 h-6 text-primary"/><div><p className="font-semibold">{ar?"مركز المراقبة والتشغيل":"Operations center"}</p><p className="text-xs text-muted-foreground">{ar?"فحص الخدمات وسياسة الوكيل":"Service and agent policy checks"}</p></div></div><ArrowUpRight className="w-4 h-4"/></Link>
+    <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4" aria-busy={busy}>
+      {cards.map(c=><Link key={c.label} to={c.to} className="rounded-2xl border bg-card p-5 hover:border-primary/40 transition-colors"><div className="flex items-center justify-between mb-4"><div className="w-10 h-10 rounded-lg bg-primary/10 grid place-items-center"><c.icon className="w-5 h-5 text-primary"/></div><ArrowUpRight className="w-4 h-4 text-muted-foreground"/></div><p className="text-sm text-muted-foreground">{c.label}</p><p className="font-heading font-bold text-2xl mt-2">{busy?"—":c.value}</p></Link>)}
     </div>
-  );
-};
-
-export default AdminOverviewPage;
+    <p className="text-xs text-muted-foreground">{ar?"تفعيل المزوّد في السجل لا يثبت تفعيله الفعلي أو نجاح الدخول. راجع صفحة صحة المزوّدين.":"A registry flag does not prove hosted activation or successful authentication. See provider health."}</p>
+  </div>;
+}

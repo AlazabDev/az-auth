@@ -5,19 +5,21 @@ import { Mail, ArrowLeft, ArrowRight, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { supabase } from "@/integrations/supabase/client";
+import { useResendCooldown } from "@/hooks/use-resend-cooldown";
+import { authFeedback } from "@/lib/auth-feedback";
 import { toast } from "sonner";
 
 const CheckEmailPage = () => {
-  const { t, dir } = useLanguage();
+  const { t, dir, lang, toggleLang } = useLanguage();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const email = searchParams.get("email") || "";
   const [resending, setResending] = useState(false);
-  const [resent, setResent] = useState(false);
+  const { seconds, restart } = useResendCooldown();
   const Arrow = dir === "rtl" ? ArrowRight : ArrowLeft;
 
   const handleResend = async () => {
-    if (!email) return;
+    if (!email || seconds > 0 || resending) return;
     setResending(true);
     try {
       const { error } = await supabase.auth.signInWithOtp({
@@ -25,11 +27,10 @@ const CheckEmailPage = () => {
         options: { shouldCreateUser: false, emailRedirectTo: `${window.location.origin}/auth/success` },
       });
       if (error) throw error;
-      setResent(true);
+      restart();
       toast.success(t("otp.check.resent"));
-      setTimeout(() => setResent(false), 30000);
-    } catch {
-      toast.error("Error resending code");
+    } catch (err) {
+      toast.error(authFeedback(err, lang, "code"));
     } finally {
       setResending(false);
     }
@@ -45,6 +46,7 @@ const CheckEmailPage = () => {
         </Link>
       </div>
 
+      <Button variant="outline" size="sm" className="absolute top-6 end-6 z-20" onClick={toggleLang}>{lang === "ar" ? "English" : "العربية"}</Button>
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
@@ -70,6 +72,7 @@ const CheckEmailPage = () => {
 
         <div className="space-y-3">
           <Button
+            disabled={!email || resending}
             onClick={() => navigate(`/auth/verify?email=${encodeURIComponent(email)}`)}
             className="w-full h-12 text-base rounded-xl shadow-md"
           >
@@ -79,11 +82,11 @@ const CheckEmailPage = () => {
           <Button
             variant="ghost"
             onClick={handleResend}
-            disabled={resending || resent}
+            disabled={resending || seconds > 0 || !email}
             className="w-full gap-2"
           >
             <RefreshCw className={`w-4 h-4 ${resending ? "animate-spin" : ""}`} />
-            {resent ? t("otp.check.resent") : t("otp.check.resend")}
+            {t("otp.check.resend")}{seconds > 0 ? ` (${seconds}s)` : ""}
           </Button>
 
           <Link to="/auth/login" className="block text-sm text-muted-foreground hover:text-foreground transition-colors">

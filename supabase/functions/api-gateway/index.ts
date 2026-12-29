@@ -3,7 +3,8 @@
 // Routes are versioned under /v1 and always return { ok, data|error, request_id }
 
 import { rateBucket } from "../_shared/rate-limit.ts";
-import { verifiedSessionAal } from "../_shared/assurance.ts";
+import { approvedSupportProvider } from "../_shared/support-provider-policy.ts";
+import { verifiedSessionAal, verifiedSessionId } from "../_shared/assurance.ts";
 import { auditActorEmail, authRedirectFor } from "../_shared/auth-security.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 
@@ -272,6 +273,30 @@ async function handle(req: Request, path: string, requestId: string): Promise<Re
       return ok({ apps, roles }, requestId);
     }
 
+    case "GET /v1/admin/operations": {
+      const {user,token}=await requireUser(req);
+      if(!user) return fail("unauthorized","A valid bearer token is required",requestId,401);
+      const roles=await rolesOf(user.id);
+      const session=verifiedSessionId(token);
+      if(!roles.some(r=>r==="platform_owner"||r==="platform_admin")||verifiedSessionAal(token)!=="aal2"||!session)
+        return fail("forbidden","Verified administrator required",requestId,403);
+      const {data:active,error:activeError}=await admin.rpc("az_auth_portal_session_active",{p_user:user.id,p_session:session});
+      if(activeError) return fail("registry_unavailable","Session verification unavailable",requestId,503);
+      if(active!==true) return fail("forbidden","Verified administrator required",requestId,403);
+      if(!await rateLimit("operations:"+user.id,10,60_000)||!await rateLimit("operations:global",100,60_000))
+        return fail("rate_limited","Try again later",requestId,429);
+      const agent=Deno.env.get("ELEVENLABS_AGENT_ID"), branch=Deno.env.get("AZAUTH_AGENT_BRANCH_ID"), version=Deno.env.get("AZAUTH_AGENT_VERSION_ID"), key=Deno.env.get("ELEVENLABS_API_KEY");
+      if(!agent||!branch||!version||!key) return ok({support_policy:"blocked"},requestId);
+      if(!/^agent_[a-zA-Z0-9_-]{1,64}$/.test(agent)||!/^agtbrch_[a-zA-Z0-9_-]{1,64}$/.test(branch)||!/^agtvrsn_[a-zA-Z0-9_-]{1,64}$/.test(version))
+        return ok({support_policy:"blocked"},requestId);
+      try {
+        const q=new URLSearchParams({branch_id:branch,version_id:version});
+        const res=await fetch("https://api.elevenlabs.io/v1/convai/agents/"+encodeURIComponent(agent)+"?"+q,{headers:{"xi-api-key":key},signal:AbortSignal.timeout(6000),redirect:"error"});
+        if(!res.ok) return ok({support_policy:"unknown"},requestId);
+        return ok({support_policy:approvedSupportProvider(await res.json())?"approved":"blocked"},requestId);
+      } catch {return ok({support_policy:"unknown"},requestId);}
+    }
+
     /* Secret administration: metadata only; no provider key is returned to a browser. */
     case "GET /v1/admin/secrets":
     case "POST /v1/admin/secrets": {
@@ -357,6 +382,7 @@ const OPENAPI = {
   auth: "Bearer <supabase_access_token> for protected routes",
   endpoints: [
     { method: "GET", path: "/v1/health", auth: false, description: "Service health probe" },
+    { method: "GET", path: "/v1/admin/operations", auth: true, description: "AAL2 admin-only read-only support policy diagnostic" },
     { method: "GET", path: "/v1/openapi", auth: false, description: "This document" },
     { method: "POST", path: "/v1/auth/otp/request", auth: false, body: { email: "string" }, description: "Always returns to the central authentication portal" },
     { method: "POST", path: "/v1/auth/otp/verify", auth: false, body: { email: "string", token: "6 digits" } },

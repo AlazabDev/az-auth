@@ -12,6 +12,7 @@ import { beginPasswordStepUp } from "@/lib/mfa";
 
 import { captureSsoTarget, fetchPublicSsoApps, getSsoTarget, resolveSsoApp } from "@/lib/sso";
 import { signInWithProvider, sendPhoneOtp } from "@/lib/oauth";
+import { authFeedback } from "@/lib/auth-feedback";
 import { toast } from "sonner";
 import { logAuthEvent } from "@/lib/audit";
 import logoOnLight from "@/assets/brand/alazab-on-light.png";
@@ -44,7 +45,7 @@ const WhatsAppIcon = () => (
 );
 
 const AuthLoginPage = () => {
-  const { t, dir } = useLanguage();
+  const { t, dir, lang, toggleLang } = useLanguage();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -57,7 +58,8 @@ const AuthLoginPage = () => {
   const [tab, setTab] = useState("email");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [targetApp, setTargetApp] = useState<string | null>(null);
+  const [targetApp, setTargetApp] = useState<{ name_ar: string; name_en: string } | null>(null);
+  const busy = loading || phoneLoading || googleLoading || azureLoading || facebookLoading || githubLoading;
   const Arrow = dir === "rtl" ? ArrowRight : ArrowLeft;
 
   useEffect(() => {
@@ -67,7 +69,7 @@ const AuthLoginPage = () => {
     fetchPublicSsoApps()
       .then((apps) => {
         const app = resolveSsoApp(target, apps);
-        if (app) setTargetApp(app.name_ar);
+        if (app) setTargetApp(app);
       })
       .catch(() => undefined);
   }, []);
@@ -84,15 +86,15 @@ const AuthLoginPage = () => {
       });
       if (error) throw error;
       await logAuthEvent({ event: "provider_used", description: "Microsoft Azure OAuth", detail: { provider: "azure" } });
-    } catch (err: any) {
-      toast.error(err.message || "Azure login failed");
+    } catch (err) {
+      toast.error(authFeedback(err, lang));
       setAzureLoading(false);
     }
   };
 
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email) return;
+    if (!email || busy) return;
     setLoading(true);
     try {
       const { error } = await supabase.auth.signInWithOtp({
@@ -105,8 +107,8 @@ const AuthLoginPage = () => {
       if (error) throw error;
       await logAuthEvent({ event: "otp_requested", email, description: "Email one-time code requested" });
       navigate(`/auth/check-email?email=${encodeURIComponent(email)}`);
-    } catch (err: any) {
-      toast.error(err.message || "Error sending OTP");
+    } catch (err) {
+      toast.error(authFeedback(err, lang, "code"));
     } finally {
       setLoading(false);
     }
@@ -114,13 +116,13 @@ const AuthLoginPage = () => {
 
   const handlePhoneOtp = async (e?: React.FormEvent, channel: "sms" | "whatsapp" = "sms") => {
     e?.preventDefault();
-    if (!phone) return;
+    if (!phone || busy) return;
     setPhoneLoading(true);
     try {
       const normalized = await sendPhoneOtp(phone, channel);
       navigate(`/auth/verify?phone=${encodeURIComponent(normalized)}&channel=${channel}`);
-    } catch (err: any) {
-      toast.error(err.message || "Error sending SMS");
+    } catch (err) {
+      toast.error(authFeedback(err, lang, "code"));
     } finally {
       setPhoneLoading(false);
     }
@@ -128,7 +130,7 @@ const AuthLoginPage = () => {
 
   const handlePasswordLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !password) return;
+    if (!email || !password || busy) return;
     setLoading(true);
     try {
       await beginPasswordStepUp(email, password);
@@ -153,16 +155,15 @@ const AuthLoginPage = () => {
       if (error) throw error;
       await logAuthEvent({ event: "provider_used", description: "Google OAuth", detail: { provider: "google" } });
       // Browser is redirecting to Google — keep the loading state.
-    } catch (err: any) {
-      toast.error(err.message || "Google login failed");
+    } catch (err) {
+      toast.error(authFeedback(err, lang));
       setGoogleLoading(false);
     }
   };
 
   const handleFacebookLogin = async () => {
     setFacebookLoading(true);
-    const ok = await signInWithProvider("facebook");
-    if (!ok) setFacebookLoading(false);
+    try { if (!(await signInWithProvider("facebook"))) setFacebookLoading(false); } catch (err) { setFacebookLoading(false); toast.error(authFeedback(err, lang)); }
   };
 
   return (
@@ -223,11 +224,12 @@ const AuthLoginPage = () => {
       {/* Form Panel */}
       <div className="flex-1 flex flex-col relative">
         <div className="absolute inset-0 bg-dot-pattern opacity-20 pointer-events-none" />
-        <div className="p-6 relative z-10">
+        <div className="p-6 relative z-10 flex items-center justify-between gap-2">
           <a href="/" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-all duration-300 px-4 py-2.5 rounded-xl hover:bg-muted group">
             <Arrow className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
             {t("auth.back")}
           </a>
+          <Button variant="outline" size="sm" onClick={toggleLang}>{lang === "ar" ? "English" : "العربية"}</Button>
         </div>
         <div className="flex-1 flex items-center justify-center px-6 pb-12 relative z-10">
           <motion.div
@@ -259,7 +261,7 @@ const AuthLoginPage = () => {
                   className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 border border-primary/20 text-xs font-medium text-primary"
                 >
                   <Shield className="w-3.5 h-3.5" />
-                  تسجيل الدخول للمتابعة إلى {targetApp}
+                  {lang === "ar" ? "تسجيل الدخول للمتابعة إلى" : "Sign in to continue to"} {lang === "ar" ? targetApp.name_ar : targetApp.name_en}
                 </motion.div>
               )}
             </div>
@@ -270,9 +272,9 @@ const AuthLoginPage = () => {
                 type="button"
                 variant="outline"
                 onClick={handleGoogleLogin}
-                disabled={googleLoading}
+                disabled={busy}
                 className="h-12 rounded-xl border-2 hover:border-primary/30 hover:bg-muted/50 transition-all"
-                title="Google"
+                title="Google" aria-label="Google"
               >
                 {googleLoading ? (
                   <Loader2 className="w-5 h-5 animate-spin" />
@@ -289,9 +291,9 @@ const AuthLoginPage = () => {
                 type="button"
                 variant="outline"
                 onClick={handleAzureLogin}
-                disabled={azureLoading}
+                disabled={busy}
                 className="h-12 rounded-xl border-2 hover:border-primary/30 hover:bg-muted/50 transition-all"
-                title="Microsoft Azure"
+                title="Microsoft Azure" aria-label="Microsoft Azure"
               >
                 {azureLoading ? (
                   <Loader2 className="w-5 h-5 animate-spin" />
@@ -308,13 +310,13 @@ const AuthLoginPage = () => {
                 type="button"
                 variant="outline"
                 onClick={handleFacebookLogin}
-                disabled={facebookLoading}
+                disabled={busy}
                 className="h-12 rounded-xl border-2 hover:border-primary/30 hover:bg-muted/50 transition-all"
-                title="Facebook"
+                title="Facebook" aria-label="Facebook"
               >
                 {facebookLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <FacebookIcon />}
               </Button>
-              <Button type="button" variant="outline" title="GitHub" aria-label="GitHub" disabled={githubLoading} className="h-12 rounded-xl border-2" onClick={async () => { setGithubLoading(true); try { if (!(await signInWithProvider("github"))) setGithubLoading(false); } catch { setGithubLoading(false); toast.error("GitHub login failed"); } }}>
+              <Button type="button" variant="outline" title="GitHub" aria-label="GitHub" disabled={busy} className="h-12 rounded-xl border-2" onClick={async () => { setGithubLoading(true); try { if (!(await signInWithProvider("github"))) setGithubLoading(false); } catch { setGithubLoading(false); toast.error(authFeedback(null, lang)); } }}>
                 {githubLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Github className="w-5 h-5" />}
               </Button>
               <Button
@@ -322,7 +324,7 @@ const AuthLoginPage = () => {
                 variant="outline"
                 onClick={() => setTab("phone")}
                 className="h-12 rounded-xl border-2 hover:border-primary/30 hover:bg-muted/50 transition-all"
-                title="WhatsApp"
+                title="WhatsApp" aria-label="WhatsApp" disabled={busy}
               >
                 <WhatsAppIcon />
               </Button>
@@ -350,6 +352,7 @@ const AuthLoginPage = () => {
                       <Mail className="absolute start-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                       <Input
                         id="email"
+                        autoComplete="email"
                         type="email"
                         required
                         value={email}
@@ -363,7 +366,7 @@ const AuthLoginPage = () => {
 
                   <Button
                     type="submit"
-                    disabled={loading || !email}
+                    disabled={busy || !email}
                     className="w-full h-13 text-base rounded-xl shadow-md hover:shadow-lg transition-all duration-300 font-bold bg-primary text-primary-foreground hover:bg-primary/90 glow-primary"
                   >
                     {loading ? (
@@ -416,7 +419,7 @@ const AuthLoginPage = () => {
                       <button
                         type="button"
                         onClick={() => setShowPassword(!showPassword)}
-                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        aria-label={lang === "ar" ? (showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور") : (showPassword ? "Hide password" : "Show password")}
                         className="absolute end-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -426,7 +429,7 @@ const AuthLoginPage = () => {
 
                   <Button
                     type="submit"
-                    disabled={loading || !email || !password}
+                    disabled={busy || !email || !password}
                     className="w-full h-13 text-base rounded-xl shadow-md hover:shadow-lg transition-all duration-300 font-bold bg-primary text-primary-foreground hover:bg-primary/90 glow-primary"
                   >
                     {loading ? (
@@ -460,7 +463,7 @@ const AuthLoginPage = () => {
                   <div className="grid grid-cols-2 gap-3">
                     <Button
                       type="submit"
-                      disabled={phoneLoading || !phone}
+                      disabled={busy || !phone}
                       className="h-13 text-base rounded-xl shadow-md font-bold bg-primary text-primary-foreground hover:bg-primary/90"
                     >
                       {phoneLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <><Smartphone className="w-4 h-4" /> SMS</>}
@@ -469,7 +472,7 @@ const AuthLoginPage = () => {
                       type="button"
                       variant="outline"
                       onClick={() => handlePhoneOtp(undefined, "whatsapp")}
-                      disabled={phoneLoading || !phone}
+                      disabled={busy || !phone}
                       className="h-13 text-base rounded-xl border-2 font-bold"
                     >
                       <WhatsAppIcon /> {t("auth.whatsapp")}

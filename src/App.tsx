@@ -20,6 +20,7 @@ import ForgotPasswordPage from "./pages/auth/ForgotPasswordPage.tsx";
 import ResetPasswordPage from "./pages/auth/ResetPasswordPage.tsx";
 import DashboardPage from "./pages/DashboardPage.tsx";
 import AdminLayout from "./pages/admin/AdminLayout.tsx";
+import OperationsPage from "./pages/admin/OperationsPage";
 import AdminOverviewPage from "./pages/admin/AdminOverviewPage.tsx";
 import AuthAdminPage from "./pages/admin/AuthAdminPage.tsx";
 import AuthHealthPage from "./pages/admin/AuthHealthPage.tsx";
@@ -70,6 +71,7 @@ const App = () => (
               <Route path="/portal/refresh" element={<PortalRefreshPage />} />
               <Route path="/admin" element={<AdminLayout />}>
                 <Route index element={<AdminOverviewPage />} />
+                <Route path="operations" element={<OperationsPage />} />
                 <Route path="auth" element={<AuthAdminPage />} />
                 <Route path="settings" element={<AuthHealthPage />} />
                 <Route path="webhooks" element={<WebhooksAdminPage />} />
