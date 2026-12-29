@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Mail, ArrowLeft, ArrowRight, Shield, Loader2, Lock, Sparkles, Smartphone, Github, KeyRound, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { supabase } from "@/integrations/supabase/client";
 import { beginPasswordStepUp } from "@/lib/mfa";
 
-import { captureSsoTarget, fetchSsoApps, getSsoTarget, resolveSsoApp } from "@/lib/sso";
+import { captureSsoTarget, fetchPublicSsoApps, getSsoTarget, resolveSsoApp } from "@/lib/sso";
 import { signInWithProvider, sendPhoneOtp } from "@/lib/oauth";
 import { toast } from "sonner";
 import { logAuthEvent } from "@/lib/audit";
@@ -64,7 +64,7 @@ const AuthLoginPage = () => {
     captureSsoTarget(window.location.search);
     const target = getSsoTarget();
     if (!target) return;
-    fetchSsoApps()
+    fetchPublicSsoApps()
       .then((apps) => {
         const app = resolveSsoApp(target, apps);
         if (app) setTargetApp(app.name_ar);
@@ -98,7 +98,7 @@ const AuthLoginPage = () => {
       const { error } = await supabase.auth.signInWithOtp({
         email,
         options: {
-          shouldCreateUser: true,
+          shouldCreateUser: false,
           emailRedirectTo: `${window.location.origin}/auth/success`,
         },
       });
@@ -132,7 +132,7 @@ const AuthLoginPage = () => {
     setLoading(true);
     try {
       await beginPasswordStepUp(email, password);
-      await logAuthEvent({ event: "otp_requested", email, description: "Required email OTP step-up sent after password sign-in" });
+      await logAuthEvent({ event: "otp_requested", email, description: "Email OTP requested after password verification" });
       toast.success(t("auth.mfa.sent"));
       navigate(`/auth/verify?email=${encodeURIComponent(email)}&mfa=1`);
     } catch {
@@ -487,6 +487,7 @@ const AuthLoginPage = () => {
                 <Lock className="w-3.5 h-3.5" />
                 {t("auth.forgot") || "نسيت كلمة المرور؟"}
               </a>
+              <Link className="block mt-3 text-sm font-medium text-primary hover:underline" to="/signup/client">{t("auth.create_account")}</Link>
             </div>
           </motion.div>
 

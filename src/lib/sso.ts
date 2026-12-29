@@ -48,12 +48,20 @@ export function clearSsoTarget() {
 }
 
 export async function fetchSsoApps(): Promise<SsoApp[]> {
-  const { data, error } = await supabase
-    .from("sso_apps")
-    .select("*")
-    .order("sort_order", { ascending: true });
+  const { data, error } = await supabase.rpc("az_auth_list_apps");
   if (error) throw error;
-  return (data ?? []) as SsoApp[];
+  return data ?? [];
+}
+
+type PublicSsoApp = Omit<SsoApp, "allowed_roles" | "redirect_url">;
+
+/** No authorization decisions may be made from the public discovery catalog. */
+export async function fetchPublicSsoApps(): Promise<PublicSsoApp[]> {
+  const { data, error } = await supabase.from("sso_apps")
+    .select("id,slug,name_ar,name_en,description_ar,description_en,base_url,logo_url,color,is_active,is_default,sort_order")
+    .eq("is_active", true).order("sort_order", { ascending: true });
+  if (error) throw error;
+  return data ?? [];
 }
 
 function sameOrigin(a: string, b: string) {
@@ -68,7 +76,7 @@ function sameOrigin(a: string, b: string) {
  * Resolves the stored target (slug or absolute URL) against the registered apps.
  * Only registered + active apps are allowed — this prevents open-redirect abuse.
  */
-export function resolveSsoApp(target: string | null, apps: SsoApp[]): SsoApp | null {
+export function resolveSsoApp<T extends PublicSsoApp & { redirect_url?: string | null }>(target: string | null, apps: T[]): T | null {
   const active = apps.filter((a) => a.is_active);
   if (target) {
     const bySlug = active.find((a) => a.slug === target);
@@ -77,6 +85,7 @@ export function resolveSsoApp(target: string | null, apps: SsoApp[]): SsoApp | n
       (a) => sameOrigin(a.base_url, target) || (a.redirect_url && sameOrigin(a.redirect_url, target)),
     );
     if (byUrl) return byUrl;
+    return null;
   }
   return active.find((a) => a.is_default) ?? null;
 }

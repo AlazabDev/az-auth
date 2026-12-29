@@ -5261,6 +5261,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      az_auth_list_apps: {
+        Args: Record<PropertyKey, never>
+        Returns: Database["public"]["Tables"]["sso_apps"]["Row"][]
+      }
       admin_list_tables: {
         Args: Record<PropertyKey, never>
         Returns: {

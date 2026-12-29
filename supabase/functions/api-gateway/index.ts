@@ -139,14 +139,14 @@ async function handle(req: Request, path: string, requestId: string): Promise<Re
       const anon = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false } });
       const { error } = await anon.auth.signInWithOtp({
         email,
-        options: { emailRedirectTo: authRedirectFor("otp", body.redirect_to) },
+        options: { shouldCreateUser: false, emailRedirectTo: authRedirectFor("otp", body.redirect_to) },
       });
       if (error) {
         await audit("otp_requested", "failure", email, error.message, req);
-        return fail("otp_send_failed", error.message, requestId, 400);
+        return fail("otp_send_failed", "Could not send the code", requestId, error.status === 429 ? 429 : 400);
       }
       await audit("otp_requested", "success", email, "OTP requested via API gateway", req);
-      return ok({ sent: true, email, expires_in: 3600 }, requestId);
+      return ok({ sent: true, email }, requestId);
     }
 
     case "POST /v1/auth/otp/verify": {
@@ -195,13 +195,14 @@ async function handle(req: Request, path: string, requestId: string): Promise<Re
         return fail("invalid_credentials", "Invalid email or password", requestId, 401);
       }
 
-      await anon.auth.signOut({ scope: "local" });
+      const { error: signOutError } = await anon.auth.signOut({ scope: "local" });
+      if (signOutError) return fail("session_revoke_failed", "Could not complete password verification", requestId, 503);
       const { error: otpError } = await anon.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
       if (otpError) {
-        await audit("otp_requested", "failure", email, "Required 2FA step-up code could not be sent", req);
+        await audit("otp_requested", "failure", email, "Email sign-in code could not be sent", req);
         return fail("otp_send_failed", "Could not send the verification code", requestId, 503);
       }
-      await audit("otp_requested", "success", email, "Required 2FA step-up code sent", req);
+      await audit("otp_requested", "success", email, "Email sign-in code sent", req);
       return ok({ mfa_required: true, email_otp_required: true, next: "/v1/auth/otp/verify", email }, requestId);
     }
 

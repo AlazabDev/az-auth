@@ -106,7 +106,7 @@ const SignupPage = () => {
       toast.error(t("auth.signup.termsRequired"));
       return;
     }
-    if (password.length < 6) {
+    if (password.length < 8) {
       toast.error(t("strength.weak"));
       return;
     }
@@ -195,6 +195,13 @@ const SignupPage = () => {
           </div>
           <h1 className="font-heading text-2xl font-bold text-foreground">{t("auth.signup")}</h1>
           <p className="text-muted-foreground text-sm mt-1">{config.subtitle}</p>
+          <nav className="flex flex-wrap justify-center lg:justify-start gap-2 mt-3" aria-label={t("auth.signup")}>
+            {(["client", "company", "technician"] as const).map(kind => (
+              <Button key={kind} variant={accountType === kind ? "default" : "outline"} size="sm" asChild>
+                <Link to={`/signup/${kind}`}>{accountConfig[kind].label}</Link>
+              </Button>
+            ))}
+          </nav>
         </div>
 
         <motion.form

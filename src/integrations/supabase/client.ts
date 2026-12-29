@@ -14,3 +14,14 @@ export const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABL
     autoRefreshToken: true,
   }
 });
+
+// Recovery authorization is scoped to the current page lifetime and SDK event,
+// never inferred from an arbitrary persisted signed-in session.
+let recoveryUserId: string | null = null;
+supabase.auth.onAuthStateChange((event, session) => {
+  if (event === "PASSWORD_RECOVERY") recoveryUserId = session?.user.id ?? null;
+  else if (!session || (recoveryUserId && session.user.id !== recoveryUserId) || event === "SIGNED_IN") {
+    recoveryUserId = null;
+  }
+});
+export function getRecoveryUserId() { return recoveryUserId; }

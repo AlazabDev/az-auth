@@ -29,8 +29,8 @@ const ForgotPasswordPage = () => {
       if (error) throw error;
       await logAuthEvent({ event: "password_reset", email, description: "Password reset link requested" });
       setSent(true);
-    } catch (err: any) {
-      toast.error(err.message || (ar ? "تعذر إرسال الرابط" : "Could not send link"));
+    } catch {
+      toast.error(ar ? "تعذر معالجة الطلب. حاول لاحقاً." : "Could not process the request. Try again later.");
     } finally {
       setLoading(false);
     }
@@ -57,13 +57,13 @@ const ForgotPasswordPage = () => {
             {sent ? <CheckCircle2 className="w-6 h-6 text-primary" /> : <KeyRound className="w-6 h-6 text-primary" />}
           </div>
           <h1 className="font-heading text-2xl font-bold text-foreground">
-            {sent ? (ar ? "تم إرسال الرابط" : "Link sent") : ar ? "نسيت كلمة المرور؟" : "Forgot password?"}
+            {sent ? (ar ? "تم استلام الطلب" : "Request received") : ar ? "نسيت كلمة المرور؟" : "Forgot password?"}
           </h1>
           <p className="text-sm text-muted-foreground leading-relaxed">
             {sent
               ? ar
-                ? `أرسلنا رابط إعادة تعيين كلمة المرور إلى ${email}. افتح البريد واضغط على الرابط لمتابعة التغيير.`
-                : `We sent a password reset link to ${email}. Open your inbox and follow the link.`
+                ? `إذا كان الحساب مسجلاً، سيصلك رابط استعادة كلمة المرور على ${email}.`
+                : `If an account exists, a password reset link will be sent to ${email}.`
               : ar
                 ? "أدخل بريدك الإلكتروني وسنرسل لك رابطًا آمنًا لإعادة تعيين كلمة المرور."
                 : "Enter your email and we'll send you a secure reset link."}

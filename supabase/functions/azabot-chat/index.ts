@@ -53,11 +53,11 @@ async function sendOtp(target: OtpTarget, captchaToken?: string) {
   const { error } = target.kind === 'email'
     ? await auth.auth.signInWithOtp({ 
         email: target.target, 
-        options: { shouldCreateUser: true, captchaToken } 
+        options: { shouldCreateUser: false, captchaToken }
       })
     : await auth.auth.signInWithOtp({ 
         phone: target.target, 
-        options: { shouldCreateUser: true, channel: 'whatsapp', captchaToken } 
+        options: { shouldCreateUser: false, channel: 'whatsapp', captchaToken }
       })
 
   if (error) {

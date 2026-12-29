@@ -16,28 +16,43 @@ const SuccessPage = () => {
   const [appName, setAppName] = useState<string | null>(null);
 
   useEffect(() => {
-    const oauthReturnTo = sessionStorage.getItem("alazab_oauth_return_to");
-    if (oauthReturnTo) {
-      sessionStorage.removeItem("alazab_oauth_return_to");
-      if (oauthReturnTo.startsWith("/oauth/consent?")) navigate(oauthReturnTo, { replace: true });
-      else navigate("/dashboard", { replace: true });
-      return;
-    }
-
     let cancelled = false;
     let destination: string | null = null;
 
     let timer: ReturnType<typeof setInterval> | undefined;
     (async () => {
+      const { data: { user }, error } = await supabase.auth.getUser();
+      if (cancelled) return;
+      if (error || !user) {
+        cancelled = true;
+        navigate("/auth/login", { replace: true });
+        return;
+      }
+      const { data: assurance, error: assuranceError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (cancelled) return;
+      if (assuranceError || (assurance.nextLevel === "aal2" && assurance.currentLevel !== "aal2")) {
+        cancelled = true;
+        navigate("/auth/mfa", { replace: true });
+        return;
+      }
+      const oauthReturnTo = sessionStorage.getItem("alazab_oauth_return_to");
+      if (oauthReturnTo) {
+        sessionStorage.removeItem("alazab_oauth_return_to");
+        cancelled = true;
+        if (oauthReturnTo.startsWith("/oauth/consent?")) navigate(oauthReturnTo, { replace: true });
+        else navigate("/dashboard", { replace: true });
+        return;
+      }
+
       const target = getSsoTarget();
       if (!target) return;
       try {
         const apps = await fetchSsoApps();
         const app = resolveSsoApp(target, apps);
-        if (!app || cancelled) return;
+        if (cancelled) return;
+        if (!app) { clearSsoTarget(); return; }
         // RBAC: only hand off to apps this user is authorised for
-        const { data: { user } } = await supabase.auth.getUser();
-        const roles = user ? await fetchMyRoles(user.id) : [];
+        const roles = await fetchMyRoles(user.id);
         if (!canAccessApp(app, roles)) {
           clearSsoTarget();
           toast.error("ليس لديك صلاحية الوصول إلى هذا النظام");
@@ -49,7 +64,9 @@ const SuccessPage = () => {
       } catch {
         /* fall back to dashboard */
       }
-    })().finally(() => {
+    })().catch(() => {
+      if (!cancelled) { cancelled = true; navigate("/auth/login", { replace: true }); }
+    }).finally(() => {
       if (cancelled) return;
       timer = setInterval(() => {
       if (cancelled) { clearInterval(timer); return; }

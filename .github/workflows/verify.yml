@@ -36,3 +36,28 @@ jobs:
           deno-version: v2.x
       - run: deno check --node-modules-dir=manual supabase/functions/api-gateway/index.ts supabase/functions/portal-jwt/index.ts supabase/functions/notify/index.ts
       - run: deno test --node-modules-dir=manual supabase/functions/api-gateway/security.test.ts
+  database-policy:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: az_auth_policy_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify assurance migration in disposable PostgreSQL
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d az_auth_policy_test \
+            -f supabase/tests/phase02-fixture.sql \
+            -f supabase/migrations/20261229085449_az_auth_phase02_assurance.sql \
+            -f supabase/tests/phase02-assertions.sql

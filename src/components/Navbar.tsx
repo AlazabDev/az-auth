@@ -76,7 +76,7 @@ const Navbar = () => {
             <Link to="/auth/login">{t("nav.login")}</Link>
           </Button>
           <Button size="sm" className="shadow-md bg-primary text-primary-foreground hover:bg-primary/90 rounded-xl font-bold px-5" asChild>
-            <Link to="/auth/login">{t("nav.signup")}</Link>
+            <Link to="/signup/client">{t("nav.signup")}</Link>
           </Button>
         </div>
 
@@ -110,7 +110,7 @@ const Navbar = () => {
               ))}
               <div className="flex gap-2 pt-4 mt-2 border-t border-border/30">
                 <Button variant="outline" size="sm" className="flex-1 rounded-xl" asChild><Link to="/auth/login">{t("nav.login")}</Link></Button>
-                <Button size="sm" className="flex-1 bg-primary text-primary-foreground rounded-xl font-bold" asChild><Link to="/auth/login">{t("nav.signup")}</Link></Button>
+                <Button size="sm" className="flex-1 bg-primary text-primary-foreground rounded-xl font-bold" asChild><Link to="/signup/client">{t("nav.signup")}</Link></Button>
               </div>
             </div>
           </motion.div>

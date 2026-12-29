@@ -11,6 +11,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { User as SupaUser } from "@supabase/supabase-js";
 import { fetchMyAuthAudit, logAuthEvent, type AuthAuditRow } from "@/lib/audit";
 import { toast } from "sonner";
+import { VerifiedPhone } from "@/components/VerifiedPhone";
 
 const eventLabels: Record<string, { ar: string; en: string }> = {
   login: { ar: "تسجيل دخول", en: "Login" },
@@ -130,6 +131,8 @@ const SecurityPage = () => {
           </div>
           <Button asChild variant="outline"><Link to="/auth/mfa">{ar ? "إدارة التحقق" : "Verify MFA"}</Link></Button>
         </motion.section>
+
+        {user && <VerifiedPhone user={user} aal={aal} ar={ar} onVerified={setUser} />}
 
         {/* Sessions */}
         <motion.section

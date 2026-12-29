@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { supabase } from "@/integrations/supabase/client";
+import { getRecoveryUserId, supabase } from "@/integrations/supabase/client";
 import { logAuthEvent } from "@/lib/audit";
 import { toast } from "sonner";
 
@@ -18,15 +18,13 @@ const ResetPasswordPage = () => {
   const [confirm, setConfirm] = useState("");
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(() => !!getRecoveryUserId());
 
   useEffect(() => {
-    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "PASSWORD_RECOVERY" || session) setReady(true);
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      setReady(!!session && getRecoveryUserId() === session.user.id);
     });
-    supabase.auth.getSession().then(({ data }) => {
-      if (data.session) setReady(true);
-    });
+    setReady(!!getRecoveryUserId());
     return () => sub.subscription.unsubscribe();
   }, []);
 
@@ -41,6 +39,7 @@ const ResetPasswordPage = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!ready || loading) return;
     if (password.length < 8) {
       toast.error(ar ? "كلمة المرور يجب ألا تقل عن 8 أحرف" : "Password must be at least 8 characters");
       return;
@@ -51,11 +50,19 @@ const ResetPasswordPage = () => {
     }
     setLoading(true);
     try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user || getRecoveryUserId() !== user.id) throw new Error(ar ? "رابط الاستعادة غير صالح" : "Invalid recovery session");
       const { error } = await supabase.auth.updateUser({ password });
       if (error) throw error;
       await logAuthEvent({ event: "password_reset", description: "Password updated" });
       toast.success(ar ? "تم تحديث كلمة المرور بنجاح" : "Password updated successfully");
-      navigate("/dashboard");
+      const { error: logoutError } = await supabase.auth.signOut({ scope: "global" });
+      if (logoutError) {
+        toast.error(ar ? "تم تغيير كلمة المرور؛ تعذر إنهاء الجلسات الأخرى." : "Password changed; could not revoke the other sessions.");
+        navigate("/dashboard", { replace: true });
+      } else {
+        navigate("/auth/login", { replace: true });
+      }
     } catch (err: any) {
       toast.error(err.message || (ar ? "تعذر تحديث كلمة المرور" : "Could not update password"));
     } finally {
