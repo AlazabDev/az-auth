@@ -10,9 +10,10 @@
 // Manual CORS headers (project constraint: no external CORS libraries).
 
 import { createClient } from "npm:@supabase/supabase-js@2.120.0";
-import { verifiedSessionAal } from "../_shared/assurance.ts";
+import { verifiedSessionAal, verifiedSessionId } from "../_shared/assurance.ts";
+import { rateBucket } from "../_shared/rate-limit.ts";
 import { auditActorEmail } from "../_shared/auth-security.ts";
-import { signPortalJwt, verifyPortalJwt, checkPortalRecord, portalLaunchUrl } from "../_shared/portal-jwt.ts";
+import { signPortalJwt, verifyPortalJwt, checkPortalRecord, portalLaunchUrl, validatePortalDestination, samePortalBinding } from "../_shared/portal-jwt.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -84,13 +85,20 @@ async function sessionUser(req: Request) {
   if (!token) return null;
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data.user) return null;
-  return { user: data.user, aal: verifiedSessionAal(token) };
+  return { user: data.user, aal: verifiedSessionAal(token), sessionId: verifiedSessionId(token) };
 }
 
 async function rolesOf(userId: string): Promise<string[]> {
   const { data, error } = await admin.from("adp_user_roles").select("role").eq("user_id", userId);
   if (error) throw new Error("role_lookup_failed");
   return (data ?? []).map((r: { role: string }) => r.role);
+}
+
+async function sessionActive(user: string, sessionId: string | null) {
+  if (!sessionId) return false;
+  const { data, error } = await admin.rpc("az_auth_portal_session_active", {p_user:user,p_session:sessionId});
+  if (error) throw new Error("session_registry_unavailable");
+  return data === true;
 }
 
 function canAccess(app: { is_active: boolean; allowed_roles: string[] | null }, roles: string[]) {
@@ -106,6 +114,7 @@ async function mint(
   req: Request,
   user: { id: string; email?: string | null; user_metadata?: Record<string, unknown> },
   slug: string,
+  sessionId: string,
   refreshedFrom: string | null,
 ) {
   const roles = await rolesOf(user.id);
@@ -137,21 +146,15 @@ async function mint(
     PORTAL_JWT_SECRET,
   );
 
-  const launchUrl = portalLaunchUrl(app.redirect_url || app.base_url, token);
-  const { error: recordError } = await admin.from("adp_portal_tokens").insert({
-    jti,
-    user_id: user.id,
-    app_slug: app.slug,
-    roles,
-    expires_at: new Date((now + TTL_SECONDS) * 1000).toISOString(),
-    refreshed_from: refreshedFrom,
-    ip_address: clientIp(req),
-    user_agent: (req.headers.get("user-agent") ?? "").slice(0, 400),
+  const launchUrl = portalLaunchUrl(validatePortalDestination(app.base_url, app.redirect_url), token);
+  const { data: registered, error: recordError } = await admin.rpc("az_auth_register_portal_token", {
+    p_jti: jti, p_user: user.id, p_session: sessionId, p_app: app.id, p_slug: app.slug,
+    p_roles: roles, p_expires: new Date((now+TTL_SECONDS)*1000).toISOString(), p_previous: refreshedFrom,
   });
-
   if (recordError) return { error: fail("registry_unavailable", "Token registry unavailable", 503) };
+  if (registered !== true) return { error: fail("session_or_rotation_invalid", "Re-authentication required", 409) };
   const refreshUrl =
-    `${SUPABASE_URL}/functions/v1/portal-jwt/refresh?slug=${encodeURIComponent(app.slug)}&redirect=1`;
+    `${SUPABASE_URL}/functions/v1/portal-jwt/refresh?slug=${encodeURIComponent(app.slug)}&jti=${encodeURIComponent(jti)}&redirect=1`;
 
   await audit(
     refreshedFrom ? "portal_token_refreshed" : "portal_token_issued",
@@ -189,10 +192,11 @@ Deno.serve(async (req) => {
     if (new TextEncoder().encode(PORTAL_JWT_SECRET).length < 32) return fail("not_configured", "PORTAL_JWT_SECRET is missing", 500);
 
     if (path === "/health") {
+      if(req.method !== "GET") return fail("method_not_allowed", "Use GET", 405);
       return ok({ status: "healthy", service: "alazab-portal-jwt", issuer: ISSUER, ttl: TTL_SECONDS });
     }
 
-    if (path === "/verify") {
+    if (path === "/verify" || path === "/revoke") {
       if (req.method !== "POST") return fail("method_not_allowed", "Use POST", 405);
       let body: Json;
       try { body = await req.json(); } catch { return fail("invalid_json", "Invalid JSON"); }
@@ -203,15 +207,45 @@ Deno.serve(async (req) => {
       if (!result.valid || !result.claims) return ok({ valid: false, reason: result.reason });
       const { data: row, error } = await admin
         .from("adp_portal_tokens")
-        .select("user_id, app_slug, revoked_at, expires_at")
+        .select("user_id, app_slug, revoked_at, expires_at, auth_session_id, application_id")
         .eq("jti", result.claims.jti)
         .maybeSingle();
+      if (path === "/revoke") {
+        if (error) return fail("registry_unavailable", "Token registry unavailable", 503);
+        const {error: revokeError} = await admin.from("adp_portal_tokens").update({revoked_at:new Date().toISOString()})
+          .eq("jti",result.claims.jti).eq("user_id",result.claims.sub).eq("app_slug",audience).is("revoked_at",null);
+        if (revokeError) return fail("registry_unavailable", "Token registry unavailable", 503);
+        return ok({revoked:true});
+      }
       if (!checkPortalRecord(result.claims, row, error)) return ok({ valid: false, reason: "record_invalid" });
-      const { data: app, error: appError } = await admin.from("sso_apps").select("is_active, allowed_roles").eq("slug", audience).maybeSingle();
+      const { data: app, error: appError } = await admin.from("sso_apps").select("id, is_active, allowed_roles").eq("slug", audience).maybeSingle();
       const currentRoles = await rolesOf(result.claims.sub);
       if (appError || !app || !canAccess(app, currentRoles)) return ok({ valid: false, reason: "application_unavailable" });
+      if (!row || !samePortalBinding(row, app.id) || !await sessionActive(result.claims.sub,row.auth_session_id)) return ok({valid:false,reason:"session_inactive"});
       if (result.claims.roles.length !== currentRoles.length || result.claims.roles.some(r => !currentRoles.includes(r))) return ok({ valid: false, reason: "roles_changed" });
       return ok({ valid: true, claims: result.claims });
+    }
+
+    if (path === "/sessions" || path === "/sessions/revoke") {
+      if (req.method !== (path === "/sessions" ? "GET" : "POST")) return fail("method_not_allowed", "Invalid method", 405);
+      const session = await sessionUser(req);
+      if (!session || session.aal !== "aal2" || !await sessionActive(session.user.id, session.sessionId)) return fail("mfa_required", "Verified session required", 403);
+      if (path === "/sessions") {
+        const {data,error} = await admin.from("adp_portal_tokens")
+          .select("jti,app_slug,issued_at,expires_at,auth_session_id")
+          .eq("user_id",session.user.id).is("revoked_at",null).gt("expires_at",new Date().toISOString())
+          .not("auth_session_id","is",null).order("issued_at",{ascending:false}).limit(100);
+        if(error) return fail("registry_unavailable","Token registry unavailable",503);
+        const rows = (data ?? []).map(({auth_session_id,...row}) => ({...row,current_device:auth_session_id===session.sessionId}));
+        return ok(rows);
+      }
+      let body: Json;
+      try {body=await req.json();} catch {return fail("invalid_json","Invalid JSON",400);}
+      if(typeof body?.jti!=="string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.jti)) return fail("invalid_request","Invalid token identifier",400);
+      const {error} = await admin.from("adp_portal_tokens").update({revoked_at:new Date().toISOString()})
+        .eq("jti",body.jti).eq("user_id",session.user.id).is("revoked_at",null);
+      if(error) return fail("registry_unavailable","Token registry unavailable",503);
+      return ok({revoked:true});
     }
 
     if (path === "/issue" || path === "/refresh") {
@@ -220,14 +254,15 @@ Deno.serve(async (req) => {
         try {
           body = (await req.json()) as Json;
         } catch {
-          body = {};
+          return fail("invalid_json", "Invalid JSON", 400);
         }
+        if (!body || typeof body !== "object" || Array.isArray(body)) return fail("invalid_json", "Invalid JSON", 400);
       }
       const slug = String(body.slug ?? url.searchParams.get("slug") ?? "outpost").trim().toLowerCase();
       if (!SLUG_RE.test(slug)) return fail("invalid_slug", "A valid application slug is required", 400);
 
       const wantsRedirect = url.searchParams.get("redirect") === "1";
-      if (req.method !== "POST" && !(path === "/refresh" && wantsRedirect)) return fail("method_not_allowed", "Use POST", 405);
+      if (req.method !== "POST" && !(path === "/refresh" && wantsRedirect && req.method === "GET")) return fail("method_not_allowed", "Use POST", 405);
       const session = await sessionUser(req);
 
       if (!session) {
@@ -240,13 +275,16 @@ Deno.serve(async (req) => {
       }
 
       if (session.aal !== "aal2") return fail("mfa_required", "Verified MFA session required", 403);
+      if (!session.sessionId || !await sessionActive(session.user.id, session.sessionId)) return fail("session_inactive", "Re-authentication required", 401);
       const user = session.user;
-      const previous =
-        typeof body.previous_jti === "string" && /^[0-9a-f-]{36}$/i.test(body.previous_jti)
-          ? body.previous_jti
-          : null;
-
-      const result = await mint(req, user, slug, path === "/refresh" ? previous : null);
+      const {data:slot,error:slotError} = await admin.rpc("az_auth_take_rate_slot", {
+        p_bucket:await rateBucket("portal-issue:"+user.id),p_limit:30,p_window_seconds:60,
+      });
+      if(slotError) return fail("registry_unavailable","Quota service unavailable",503);
+      if(slot!==true) return fail("rate_limited","Try again later",429);
+      const previous = body.previous_jti ?? url.searchParams.get("jti");
+      if (previous !== null && previous !== undefined && (typeof previous !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(previous))) return fail("invalid_previous", "Invalid previous token", 400);
+      const result = await mint(req, user, slug, session.sessionId, path === "/refresh" && typeof previous === "string" ? previous : null);
       if (result.error) return result.error;
 
       if (wantsRedirect) {

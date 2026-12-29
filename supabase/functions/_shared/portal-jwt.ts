@@ -60,3 +60,15 @@ export function portalLaunchUrl(base: string, token: string): string {
   url.hash = new URLSearchParams({ portal_token: token }).toString();
   return url.href;
 }
+
+// Reject invalid/cross-origin registry redirects in every issuance path.
+export function validatePortalDestination(base: string, redirect?: string | null): string {
+  const baseUrl = new URL(portalLaunchUrl(base, "validation"));
+  const destination = redirect || base;
+  const target = new URL(portalLaunchUrl(destination, "validation"));
+  if (baseUrl.origin !== target.origin) throw new Error("cross_origin_portal_redirect");
+  return destination;
+}
+export function samePortalBinding(record: {auth_session_id?: string | null; application_id?: string | null}, applicationId: string): boolean {
+  return !!record.auth_session_id && uuidPattern.test(record.auth_session_id) && record.application_id === applicationId;
+}

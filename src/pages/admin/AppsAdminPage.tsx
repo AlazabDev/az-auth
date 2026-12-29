@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { validatePortalDestination } from "../../../supabase/functions/_shared/portal-jwt";
 import { fetchSsoApps, type SsoApp } from "@/lib/sso";
 
 type Draft = Partial<SsoApp> & { slug?: string };
@@ -69,6 +70,10 @@ const AppsAdminPage = () => {
       toast.error("المعرّف والاسم والرابط مطلوبة");
       return;
     }
+    try {
+      if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(draft.slug.trim())) throw new Error();
+      validatePortalDestination(draft.base_url.trim(), draft.redirect_url?.trim());
+    } catch { toast.error("استخدم معرفًا صالحًا ورابط HTTPS للتطبيق والتوجيه من نفس النطاق"); return; }
     setSaving(true);
     const payload = {
       slug: draft.slug.trim(),

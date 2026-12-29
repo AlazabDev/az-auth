@@ -61,4 +61,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d az_auth_policy_test \
             -f supabase/tests/phase02-fixture.sql \
             -f supabase/migrations/20261229085449_az_auth_phase02_assurance.sql \
-            -f supabase/tests/phase02-assertions.sql
+            -f supabase/tests/phase02-assertions.sql \
+            -f supabase/tests/phase05-fixture.sql \
+            -f supabase/migrations/20261229111200_az_auth_phase05_portal_sessions.sql \
+            -f supabase/tests/phase05-assertions.sql

@@ -38,3 +38,5 @@ pnpm exec playwright test
 Email OTP is a first-factor sign-in, not proof of AAL2. Registered application launches and administrative actions require native verified TOTP/AAL2. The portal issues short-lived app-scoped tokens instead of transferring Supabase access/refresh sessions. The receiving application MUST validate issuer, expected audience, expiry, and revocation via its trusted backend. No cross-app bearer refresh credential is shared.
 
 Existing v1 integrations must be updated before deploying v2. See release checklist. SAML/SCIM are not provided by this repository; use a separately configured IdP for those protocols.
+
+Phase 05: receiving applications must validate the token through the portal verification API on every protected backend request; SDK 2.1 revalidates the browser session every 30 seconds and revokes its app token on sign-out. Central logout uses native Auth session removal; the portal checks live AAL2 session membership and application ID, not just JWT expiry. See docs/PHASE-05-ACCEPTANCE.md.

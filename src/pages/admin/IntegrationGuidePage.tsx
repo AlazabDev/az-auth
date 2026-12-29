@@ -67,7 +67,7 @@ await AlazabAuth.ready;
 const session = AlazabAuth.requireAuth();      // يوجّه للبوابة إن لم توجد جلسة
 const me = await AlazabAuth.getUser();         // بيانات المستخدم الحالي
 AlazabAuth.onSession((s) => render(s));        // تحديث الواجهة عند تغيّر الجلسة
-await AlazabAuth.signOut();   // خروج محلي من التطبيق`;
+await AlazabAuth.signOut();   // إلغاء رمز التطبيق والخروج محليًا`;
 
   const reactSnippet = `import { useEffect, useState } from "react";
 
@@ -193,7 +193,7 @@ if (!session) return null; // الـ SDK يتولى التوجيه للبواب�
                 ["AlazabAuth.getUser()", "بيانات المستخدم من خادم المصادقة"],
                 ["AlazabAuth.onSession(cb)", "استماع لتغيّرات الجلسة (دخول/خروج/تجديد)"],
                 ["AlazabAuth.login()", "توجيه لبوابة دخول التطبيق المسجل"],
-                ["AlazabAuth.signOut()", "حذف الجلسة المحلية"],
+                ["AlazabAuth.signOut()", "إلغاء رمز التطبيق ومسح الجلسة المحلية"],
                 ["AlazabAuth.buildLoginUrl(url)", "بناء رابط الدخول للتطبيق المسجل"],
               ].map(([fn, desc]) => (
                 <tr key={fn}>
