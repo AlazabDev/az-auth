@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0'
+import { approvedSupportProvider } from '../_shared/support-provider-policy.ts'
 import { rateBucket } from '../_shared/rate-limit.ts'
 
 const permittedOrigins = (Deno.env.get('AZAUTH_ALLOWED_ORIGINS') || 'https://auth.alazab.com').split(',').map(v => v.trim()).filter(Boolean)
@@ -42,6 +43,13 @@ Deno.serve(async req => {
     if (!await slot('azauth-support:ip:'+ip, 5, 600) || !await slot('azauth-support:global', 100, 3600)) {
       return json({error: 'rate_limited'}, 429)
     }
+    // Read the exact immutable version before issuing a signed URL.
+    // The provider's auth/retention policy is a separate gate from our quota.
+    const configQuery = new URLSearchParams({branch_id: branch, version_id: version})
+    const configResponse = await fetch('https://api.elevenlabs.io/v1/convai/agents/'+encodeURIComponent(agent)+'?'+configQuery, {
+      headers: {'xi-api-key': key}, signal: AbortSignal.timeout(8000),
+    })
+    if (!configResponse.ok || !approvedSupportProvider(await configResponse.json())) return json({error: 'support_unavailable'}, 503)
     const query = new URLSearchParams({agent_id: agent, branch_id: branch, version_id: version, include_conversation_id: 'true'})
     const response = await fetch('https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?'+query, {
       headers: {'xi-api-key': key}, signal: AbortSignal.timeout(12000),
