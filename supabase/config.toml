@@ -2,3 +2,10 @@ project_id = "bxuhcbfdoaflsgbxiqei"
 
 [functions.elevenlabs-auth-tools]
 verify_jwt = false
+
+[functions.azauth-support-token]
+verify_jwt = false
+
+# MCP authenticates its own dedicated server credential, not a user JWT.
+[functions.az-auth-mcp]
+verify_jwt = false

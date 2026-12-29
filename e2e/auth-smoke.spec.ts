@@ -30,3 +30,19 @@ test("explicit signup and recovery are separate from login", async ({ page }) =>
   await page.goto("/auth/reset-password");
   await expect(page.locator('button[type="submit"]')).toBeDisabled();
 });
+
+test("guest support opens an isolated secure form without navigation or AI", async ({ page }) => {
+  await page.route("**/*", route => {
+    if (new URL(route.request().url()).origin === "http://127.0.0.1:3000") return route.continue();
+    return route.abort();
+  });
+  await page.goto("/auth/login");
+  await page.getByRole("button", {name:"Open AzAuth support"}).click();
+  await page.getByRole("button", {name:/الدخول واستعادة الوصول|Sign in or recover access/}).click();
+  await expect(page.locator("#support-target")).toBeVisible();
+  await expect(page).toHaveURL(/\/auth\/login$/);
+  await page.getByRole("button", {name:"SMS",exact:true}).click();
+  await expect(page.locator("#support-target")).toHaveAttribute("type","tel");
+  await page.getByRole("button",{name:"Close",exact:true}).click();
+  await expect(page.locator("#support-target")).toHaveCount(0);
+});

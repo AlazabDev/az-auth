@@ -34,7 +34,8 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - run: deno check --node-modules-dir=manual supabase/functions/api-gateway/index.ts supabase/functions/portal-jwt/index.ts supabase/functions/notify/index.ts
+      - run: deno check --node-modules-dir=manual supabase/functions/api-gateway/index.ts supabase/functions/portal-jwt/index.ts supabase/functions/notify/index.ts supabase/functions/azauth-support-token/index.ts supabase/functions/az-auth-mcp/index.ts supabase/functions/elevenlabs-auth-tools/index.ts
+      - run: node --test supabase/functions/_shared/support-contract.test.mjs
       - run: deno test --node-modules-dir=manual supabase/functions/api-gateway/security.test.ts
   database-policy:
     runs-on: ubuntu-latest

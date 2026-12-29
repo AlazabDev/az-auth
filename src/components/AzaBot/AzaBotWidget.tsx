@@ -1,18 +1,17 @@
 import { useState, useEffect } from "react";
+import { useLocation } from "react-router-dom";
 import { MessageSquare, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useLanguage } from "@/contexts/LanguageContext";
-import AzaBotChat from "./AzaBotChat";
 import AzAuthConversation from "./AzAuthConversation";
 
 type Status = "online" | "checking" | "offline";
 
 const AzaBotWidget = () => {
+  const { pathname } = useLocation();
   const [isOpen, setIsOpen] = useState(false);
-  const [legacy, setLegacy] = useState(false);
-  const azAuthEnabled = import.meta.env.VITE_AZAUTH_AGENT_ENABLED === "true";
   const [status, setStatus] = useState<Status>("checking");
-  const { t, lang } = useLanguage();
+  const { lang } = useLanguage();
 
   useEffect(() => {
     let cancelled = false;
@@ -22,14 +21,7 @@ const AzaBotWidget = () => {
         if (!cancelled) setStatus("offline");
         return;
       }
-      try {
-        const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/azabot-chat`;
-        // Simple GET (no custom headers) — no CORS preflight needed
-        const res = await fetch(url, { method: "GET" });
-        if (!cancelled) setStatus(res.ok ? "online" : "offline");
-      } catch {
-        if (!cancelled) setStatus("offline");
-      }
+      if (!cancelled) setStatus("online");
     };
 
     check();
@@ -46,11 +38,12 @@ const AzaBotWidget = () => {
     };
   }, []);
 
+  useEffect(() => { setIsOpen(false); }, [pathname]);
   const statusMeta = {
     online: {
       dot: "bg-green-400",
       ring: "bg-green-400/50",
-      label: lang === "ar" ? "خدمة الشات متاحة" : "Chat service reachable",
+      label: lang === "ar" ? "الشبكة متاحة" : "Network available",
     },
     checking: {
       dot: "bg-amber-300",
@@ -64,6 +57,8 @@ const AzaBotWidget = () => {
     },
   }[status];
 
+  if (!["/auth/login", "/auth/check-email", "/auth/verify", "/auth/forgot-password", "/auth/reset-password", "/auth/mfa", "/login", "/forgot-password", "/reset-password"].includes(pathname)) return null;
+
   return (
     <>
       {/* Floating Button */}
@@ -75,9 +70,9 @@ const AzaBotWidget = () => {
             exit={{ scale: 0 }}
             whileHover={{ scale: 1.1 }}
             whileTap={{ scale: 0.9 }}
-            onClick={() => { setLegacy(false); setIsOpen(true); }}
+            onClick={() => setIsOpen(true)}
             className="fixed bottom-6 end-6 z-50 w-14 h-14 rounded-full bg-amber-500 text-white shadow-lg flex items-center justify-center hover:bg-amber-600 transition-colors"
-            aria-label="Open AzaBot"
+            aria-label="Open AzAuth support"
           >
             <MessageSquare className="w-6 h-6" />
             <span className="absolute top-0 end-0 flex h-3.5 w-3.5">
@@ -109,10 +104,10 @@ const AzaBotWidget = () => {
                   </span>
                 </div>
                 <div>
-                  <h3 className="font-bold text-sm">{t("azabot.title")}</h3>
+                  <h3 className="font-bold text-sm">AzAuth</h3>
                   <p className="text-xs text-white/85 flex items-center gap-1.5">
                     <span className={`inline-block w-1.5 h-1.5 rounded-full ${statusMeta.dot}`} />
-                    {azAuthEnabled && !legacy ? (lang === "ar" ? "مساعد المصادقة AzAuth" : "AzAuth assistant") : statusMeta.label}
+                    {lang === "ar" ? "مساعد المصادقة" : "Authentication support"}
                   </p>
                 </div>
               </div>
@@ -126,7 +121,7 @@ const AzaBotWidget = () => {
             </div>
 
             {/* Chat Content */}
-            {azAuthEnabled && !legacy ? <AzAuthConversation onFallback={() => setLegacy(true)} /> : <AzaBotChat />}
+            <AzAuthConversation />
           </motion.div>
         )}
       </AnimatePresence>
