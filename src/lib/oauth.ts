@@ -26,14 +26,19 @@ export async function signInWithProvider(provider: OAuthProvider): Promise<boole
   return true;
 }
 
-export async function sendPhoneOtp(phone: string, channel: "sms" | "whatsapp") {
+export function normalizePhone(phone: string): string {
   const normalized = phone.replace(/[\s-]/g, "");
   if (!/^\+[1-9]\d{7,14}$/.test(normalized)) {
     throw new Error("أدخل الرقم بالصيغة الدولية مثل +201XXXXXXXXX");
   }
+  return normalized;
+}
+
+export async function sendPhoneOtp(phone: string, channel: "sms" | "whatsapp") {
+  const normalized = normalizePhone(phone);
   const { error } = await supabase.auth.signInWithOtp({
     phone: normalized,
-    options: { shouldCreateUser: true, channel },
+    options: { shouldCreateUser: false, channel },
   });
   if (error) throw error;
   logAuthEvent({ event: "otp_requested", description: `Phone code via ${channel}`, detail: { channel } }).catch(() => undefined);

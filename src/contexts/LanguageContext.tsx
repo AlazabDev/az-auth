@@ -226,7 +226,8 @@ const translations: Record<Lang, Record<string, string>> = {
     "auth.tabPhone": "هاتف",
     "auth.tabPassword": "كلمة المرور",
     "auth.password.signin": "دخول",
-    "auth.mfa.sent": "سجّلنا دخولك، أكمل رمز التحقق المرسل إلى بريدك",
+    "auth.mfa.sent": "تم التحقق من كلمة المرور؛ أكمل رمز البريد لتسجيل الدخول",
+    "otp.resend.wait": "انتظر دقيقة قبل إعادة إرسال الرمز",
 
     // Auth Settings Page
     "settings.title": "إعدادات المصادقة",
@@ -466,7 +467,8 @@ const translations: Record<Lang, Record<string, string>> = {
     "auth.tabPhone": "Phone",
     "auth.tabPassword": "Password",
     "auth.password.signin": "Sign in",
-    "auth.mfa.sent": "You're signed in — complete the code sent to your email",
+    "auth.mfa.sent": "Password verified — complete the email code to sign in",
+    "otp.resend.wait": "Wait a minute before requesting another code",
 
     // Auth Settings Page
     "settings.title": "Authentication Settings",

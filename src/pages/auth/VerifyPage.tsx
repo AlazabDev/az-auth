@@ -19,6 +19,8 @@ const VerifyPage = () => {
   const [otp, setOtp] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendUntil, setResendUntil] = useState(0);
   const Arrow = dir === "rtl" ? ArrowRight : ArrowLeft;
 
   useEffect(() => {
@@ -30,12 +32,12 @@ const VerifyPage = () => {
     setLoading(true);
     setError(false);
     try {
-      const { error: verifyError } = await supabase.auth.verifyOtp(
+      const { data, error: verifyError } = await supabase.auth.verifyOtp(
         phone
           ? { phone, token: otp, type: "sms" }
           : { email, token: otp, type: "email" }
       );
-      if (verifyError) throw verifyError;
+      if (verifyError || !data.session) throw new Error("Invalid or expired code");
       await logAuthEvent({ event: "otp_verified", email: email || undefined, description: "One-time code verified" });
       await logAuthEvent({ event: "login", email: email || undefined, description: "Signed in with one-time code" });
       navigate("/auth/success");
@@ -50,18 +52,23 @@ const VerifyPage = () => {
   };
 
   const handleResend = async () => {
-    if (!target) return;
+    if (!target || loading || resending) return;
+    if (Date.now() < resendUntil) { toast.error(t("otp.resend.wait")); return; }
+    setResending(true);
     try {
       const { error } = await supabase.auth.signInWithOtp(
         phone
-          ? { phone, options: { channel: (searchParams.get("channel") === "whatsapp" ? "whatsapp" : "sms") } }
-          : { email, options: { emailRedirectTo: `${window.location.origin}/auth/success` } }
+          ? { phone, options: { shouldCreateUser: false, channel: (searchParams.get("channel") === "whatsapp" ? "whatsapp" : "sms") } }
+          : { email, options: { shouldCreateUser: false, emailRedirectTo: `${window.location.origin}/auth/success` } }
       );
       if (error) throw error;
       await logAuthEvent({ event: "otp_requested", email: email || undefined, description: "Code resent" });
+      setResendUntil(Date.now() + 60_000);
       toast.success(t("otp.check.resent"));
     } catch {
       toast.error("Error resending code");
+    } finally {
+      setResending(false);
     }
   };
 
@@ -135,7 +142,7 @@ const VerifyPage = () => {
             )}
           </Button>
 
-          <Button variant="ghost" onClick={handleResend} className="w-full gap-2">
+          <Button variant="ghost" disabled={resending || loading} onClick={handleResend} className="w-full gap-2">
             <RefreshCw className="w-4 h-4" />
             {t("otp.verify.resend")}
           </Button>

@@ -24,8 +24,8 @@ const AdminOverviewPage = () => {
       const [providers, providersOn, apps, appsOn, users, wh, events, failed] = await Promise.all([
         supabase.from("auth_providers").select("*", { count: "exact", head: true }),
         supabase.from("auth_providers").select("*", { count: "exact", head: true }).eq("enabled", true),
-        supabase.from("sso_apps").select("*", { count: "exact", head: true }),
-        supabase.from("sso_apps").select("*", { count: "exact", head: true }).eq("is_active", true),
+        supabase.from("sso_apps").select("id", { count: "exact", head: true }),
+        supabase.from("sso_apps").select("id", { count: "exact", head: true }).eq("is_active", true),
         supabase.from("adp_profiles").select("*", { count: "exact", head: true }),
         supabase.from("webhook_endpoints").select("*", { count: "exact", head: true }),
         supabase.from("adp_security_events").select("*", { count: "exact", head: true }).eq("category", "auth").gte("created_at", since),

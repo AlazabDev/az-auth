@@ -22,7 +22,7 @@ const CheckEmailPage = () => {
     try {
       const { error } = await supabase.auth.signInWithOtp({
         email,
-        options: { emailRedirectTo: `${window.location.origin}/auth/success` },
+        options: { shouldCreateUser: false, emailRedirectTo: `${window.location.origin}/auth/success` },
       });
       if (error) throw error;
       setResent(true);
