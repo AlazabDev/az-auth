@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { ShieldCheck } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,8 @@ export default function MfaPage() {
   const { lang } = useLanguage();
   const ar = lang === "ar";
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const returnToProfile = params.get("return") === "profile";
   const [factorId, setFactorId] = useState("");
   const [qr, setQr] = useState("");
   const [secret, setSecret] = useState("");
@@ -49,7 +51,7 @@ export default function MfaPage() {
       const { data, error: assuranceError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       if (assuranceError || data.currentLevel !== "aal2") throw new Error("assurance");
       setQr(""); setSecret(""); setCode("");
-      navigate("/auth/success", { replace: true });
+      navigate(returnToProfile ? "/profile/security" : "/auth/success", { replace: true });
     } catch { setError(ar ? "رمز غير صالح أو تعذر التحقق" : "Invalid code or verification unavailable"); setCode(""); }
     finally { setBusy(false); }
   }
@@ -66,7 +68,7 @@ export default function MfaPage() {
         <Input id="totp-code" dir="ltr" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ""))} />
         <Button className="w-full" type="submit" disabled={busy || code.length !== 6}>{ar ? "تحقق" : "Verify"}</Button>
       </form>}
-      <Button variant="ghost" asChild className="w-full"><Link to="/dashboard">{ar ? "العودة إلى الحساب" : "Back to account"}</Link></Button>
+      <Button variant="ghost" asChild className="w-full"><Link to={returnToProfile ? "/profile/security" : "/dashboard"}>{ar ? "العودة إلى الحساب" : "Back to account"}</Link></Button>
     </section>
   </main>;
 }

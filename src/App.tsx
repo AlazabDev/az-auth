@@ -15,7 +15,8 @@ import VerifyPage from "./pages/auth/VerifyPage.tsx";
 import SuccessPage from "./pages/auth/SuccessPage.tsx";
 import OAuthConsentPage from "./pages/auth/OAuthConsentPage.tsx";
 import SettingsPage from "./pages/auth/SettingsPage.tsx";
-import SecurityPage from "./pages/auth/SecurityPage.tsx";
+import ProfileLayout from "./pages/profile/ProfileLayout";
+import { ProfileOverview, PersonalDetails, Security, AuthMethods, Sessions, ActivityLog, Preferences, Privacy, AccountSettings } from "./pages/profile/ProfilePages";
 import ForgotPasswordPage from "./pages/auth/ForgotPasswordPage.tsx";
 import ResetPasswordPage from "./pages/auth/ResetPasswordPage.tsx";
 import DashboardPage from "./pages/DashboardPage.tsx";
@@ -61,8 +62,19 @@ const App = () => (
               <Route path="/auth/success" element={<SuccessPage />} />
               <Route path="/oauth/consent" element={<OAuthConsentPage />} />
               <Route path="/auth/settings" element={<SettingsPage />} />
-              <Route path="/auth/security" element={<SecurityPage />} />
-              <Route path="/auth/sessions" element={<SecurityPage />} />
+              <Route path="/auth/security" element={<Navigate to="/profile/security" replace />} />
+              <Route path="/auth/sessions" element={<Navigate to="/profile/sessions" replace />} />
+              <Route path="/profile" element={<ProfileLayout />}>
+                <Route index element={<ProfileOverview />} />
+                <Route path="details" element={<PersonalDetails />} />
+                <Route path="security" element={<Security />} />
+                <Route path="auth-methods" element={<AuthMethods />} />
+                <Route path="sessions" element={<Sessions />} />
+                <Route path="activity-log" element={<ActivityLog />} />
+                <Route path="preferences" element={<Preferences />} />
+                <Route path="privacy" element={<Privacy />} />
+                <Route path="settings" element={<AccountSettings />} />
+              </Route>
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
               <Route path="/auth/reset-password" element={<ResetPasswordPage />} />

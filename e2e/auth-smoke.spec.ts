@@ -59,3 +59,10 @@ test("login language and verification cooldown remain usable without live servic
   await page.getByRole("button", { name: "العربية", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
 });
+
+test("unauthenticated account center cannot display personal data",async ({page})=>{
+  await page.route("**/*",route=>new URL(route.request().url()).origin==="http://127.0.0.1:3000"?route.continue():route.abort());
+  await page.goto("/profile/privacy");
+  await expect(page).toHaveURL(/\/auth\/login$/);
+  await expect(page.locator("#email")).toBeVisible();
+});

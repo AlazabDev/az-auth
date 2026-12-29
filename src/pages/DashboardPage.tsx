@@ -16,11 +16,13 @@ import { Link } from "react-router-dom";
 import logoLight from "@/assets/brand/alazab-on-dark.png";
 
 const DashboardPage = () => {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const ar = lang === "ar";
   const navigate = useNavigate();
   const [user, setUser] = useState<SupaUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [apps, setApps] = useState<SsoApp[]>([]);
+  const [appsError, setAppsError] = useState(false);
   const [launching, setLaunching] = useState<string | null>(null);
 
   useEffect(() => {
@@ -43,7 +45,7 @@ const DashboardPage = () => {
         const [list, roles] = await Promise.all([fetchSsoApps(), fetchMyRoles(u.id)]);
         setApps(filterAppsByRole(list, roles));
       } catch {
-        /* ignore */
+        setAppsError(true);
       }
     })();
 
@@ -74,7 +76,8 @@ const DashboardPage = () => {
 
   const handleLogout = async () => {
     await logAuthEvent({ event: "logout", email: user?.email, description: "User signed out" });
-    await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut({ scope: "local" });
+    if(error){notifyError(ar?"تعذر تسجيل الخروج":"Sign-out failed",ar?"أعد المحاولة":"Retry");return;}
     navigate("/auth/login");
   };
 
@@ -95,7 +98,7 @@ const DashboardPage = () => {
             <span className="font-heading text-lg font-bold">العزب</span>
           </div>
           <Button variant="ghost" asChild className="text-white/70 hover:text-white hover:bg-white/10 gap-2">
-            <Link to="/auth/security"><ShieldCheck className="w-4 h-4" />الأمان والجلسات</Link>
+            <Link to="/profile"><User className="w-4 h-4" />{ar?"حسابي":"My account"}</Link>
           </Button>
           <Button variant="ghost" onClick={handleLogout} className="text-white/70 hover:text-white hover:bg-white/10 gap-2">
             <LogOut className="w-4 h-4" />
@@ -119,15 +122,16 @@ const DashboardPage = () => {
 
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="bg-white/5 backdrop-blur-sm border border-white/10 rounded-2xl p-6 space-y-4">
               <div className="w-12 h-12 rounded-xl bg-primary/20 flex items-center justify-center"><Shield className="w-6 h-6 text-primary" /></div>
-              <div><p className="text-sm text-white/50">{t("dashboard.auth_method")}</p><p className="font-semibold text-white mt-1">{user?.app_metadata?.provider === "google" ? "Google" : "Email OTP"}</p></div>
+              <div><p className="text-sm text-white/50">{t("dashboard.auth_method")}</p><p className="font-semibold text-white mt-1">{user?.app_metadata?.provider ?? "—"}</p></div>
             </motion.div>
 
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="bg-white/5 backdrop-blur-sm border border-white/10 rounded-2xl p-6 space-y-4">
               <div className="w-12 h-12 rounded-xl bg-primary/20 flex items-center justify-center"><Globe className="w-6 h-6 text-primary" /></div>
-              <div><p className="text-sm text-white/50">{t("dashboard.platforms")}</p><p className="font-semibold text-white mt-1">{apps.length} {t("dashboard.platforms_count")}</p></div>
+              <div><p className="text-sm text-white/50">{t("dashboard.platforms")}</p><p className="font-semibold text-white mt-1">{appsError?"—":apps.length} {t("dashboard.platforms_count")}</p></div>
             </motion.div>
           </div>
 
+          {appsError && <p role="alert" className="rounded-xl bg-white/10 p-4">{ar?"تعذر تحميل التطبيقات. يمكنك إدارة حسابك من مركز الحساب.":"Apps unavailable. You can still manage your account."}</p>}
           {apps.length > 0 && (
             <section className="space-y-4">
               <div>

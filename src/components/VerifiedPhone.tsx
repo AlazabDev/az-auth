@@ -54,7 +54,7 @@ export function VerifiedPhone({ user, aal, ar, onVerified }: {
   return <section className="rounded-2xl border border-border/60 bg-card p-6 space-y-4">
     <h2 className="font-heading font-bold text-lg">{ar ? "رقم الهاتف للمصادقة" : "Authentication phone"}</h2>
     <p className="text-sm text-muted-foreground" dir="ltr">{user.phone_confirmed_at && user.phone ? user.phone : (ar ? "لا يوجد رقم هاتف متحقق" : "No verified phone")}</p>
-    {aal !== "aal2" ? <Button variant="outline" asChild><Link to="/auth/mfa">{ar ? "تحقق ثنائيًا لربط الهاتف" : "Verify MFA to link a phone"}</Link></Button> :
+    {aal !== "aal2" ? <Button variant="outline" asChild><Link to="/auth/mfa?return=profile">{ar ? "تحقق ثنائيًا لربط الهاتف" : "Verify MFA to link a phone"}</Link></Button> :
     <form className="space-y-3" onSubmit={e => { e.preventDefault(); void (pending ? verify() : send()); }}>
       <label htmlFor="auth-phone" className="text-sm">{ar ? "رقم الهاتف بالصيغة الدولية" : "Phone number in international format"}</label>
       <Input id="auth-phone" dir="ltr" type="tel" autoComplete="tel" value={phone} disabled={!!pending || busy} onChange={e => setPhone(e.target.value)} placeholder="+201XXXXXXXXX" required />
