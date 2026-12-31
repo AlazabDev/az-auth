@@ -64,4 +64,8 @@ jobs:
             -f supabase/tests/phase02-assertions.sql \
             -f supabase/tests/phase05-fixture.sql \
             -f supabase/migrations/20261229111200_az_auth_phase05_portal_sessions.sql \
-            -f supabase/tests/phase05-assertions.sql
+            -f supabase/tests/phase05-assertions.sql \
+            -f supabase/migrations/20261220013100_auth_rate_limits.sql \
+            -f supabase/tests/account-integrity-fixture.sql \
+            -f supabase/migrations/20261231020000_az_auth_account_integrity.sql \
+            -f supabase/tests/account-integrity-assertions.sql

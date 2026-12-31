@@ -1,9 +1,9 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, lazy, Suspense } from "react";
 import { useLocation } from "react-router-dom";
 import { MessageSquare, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useLanguage } from "@/contexts/LanguageContext";
-import AzAuthConversation from "./AzAuthConversation";
+const AzAuthConversation = lazy(() => import("./AzAuthConversation"));
 
 type Status = "online" | "checking" | "offline";
 
@@ -121,7 +121,7 @@ const AzaBotWidget = () => {
             </div>
 
             {/* Chat Content */}
-            <AzAuthConversation />
+            <Suspense fallback={<p role="status" className="p-4 text-sm">{lang === "ar" ? "جارٍ تحميل المساعدة…" : "Loading support…"}</p>}><AzAuthConversation /></Suspense>
           </motion.div>
         )}
       </AnimatePresence>

@@ -20,49 +20,17 @@ type LogInput = {
   detail?: Record<string, unknown>;
 };
 
-function deviceInfo() {
-  const ua = navigator.userAgent;
-  const platform =
-    /Android/i.test(ua) ? "Android" :
-    /iPhone|iPad|iPod/i.test(ua) ? "iOS" :
-    /Windows/i.test(ua) ? "Windows" :
-    /Mac OS/i.test(ua) ? "macOS" :
-    /Linux/i.test(ua) ? "Linux" : "Unknown";
-  const browser =
-    /Edg\//i.test(ua) ? "Edge" :
-    /OPR\//i.test(ua) ? "Opera" :
-    /Chrome\//i.test(ua) ? "Chrome" :
-    /Safari\//i.test(ua) ? "Safari" :
-    /Firefox\//i.test(ua) ? "Firefox" : "Unknown";
-  return { platform, browser, ua };
-}
-
-/**
- * Writes an authentication event into the central security audit log
- * (public.adp_security_events, category = 'auth'). Never throws.
- */
-export async function logAuthEvent({ event, status = "success", email, description, detail }: LogInput) {
-  const { platform, browser, ua } = deviceInfo();
+/** Client reports are categorically separate from trusted server events.
+ * Never send identifiers, credential material or user-controlled audit descriptions.
+ * Guest actions cannot be attributed by this path. */
+export async function logAuthEvent({ event, status = "success" }: LogInput) {
   try {
-    await supabase.rpc("log_security_event", {
-      _category: "auth",
-      _event_type: event,
-      _status: status,
-      _actor_email: email ?? null,
-      _description: description ?? null,
-      _detail: {
-        ...(detail ?? {}),
-        platform,
-        browser,
-        origin: window.location.origin,
-        language: navigator.language,
-      },
-      _ip_address: null,
-      _user_agent: ua.slice(0, 400),
-    });
-  } catch {
-    /* auditing must never break the auth flow */
-  }
+    const {data:session} = await supabase.auth.getSession();
+    if (!session.session) return false;
+    const {data,error} = await supabase.rpc("az_auth_report_activity", {p_event:event,p_status:status});
+    if (error || data !== true) { console.warn("Account activity report unavailable"); return false; }
+    return true;
+  } catch { return false; }
 }
 
 export type AuthAuditRow = {

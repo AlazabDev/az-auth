@@ -2,10 +2,11 @@
 // Single public entrypoint for every Alazab system to talk to auth.alazab.com
 // Routes are versioned under /v1 and always return { ok, data|error, request_id }
 
+import { readJsonObject } from "../_shared/request-json.ts";
 import { rateBucket } from "../_shared/rate-limit.ts";
 import { approvedSupportProvider } from "../_shared/support-provider-policy.ts";
 import { verifiedSessionAal, verifiedSessionId } from "../_shared/assurance.ts";
-import { auditActorEmail, authRedirectFor } from "../_shared/auth-security.ts";
+import { authRedirectFor } from "../_shared/auth-security.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 
 const corsHeaders = {
@@ -89,20 +90,19 @@ async function audit(
   description: string,
   req: Request,
   detail: Json = {},
+  actorId: string | null = null,
 ) {
   try {
-    await admin.rpc("log_security_event", {
-      _category: "auth",
-      _event_type: event,
-      _status: status,
-      _actor_email: auditActorEmail(email),
-      _description: description,
-      _detail: { ...detail, channel: "api-gateway" },
-      _ip_address: clientIp(req),
-      _user_agent: (req.headers.get("user-agent") ?? "").slice(0, 400),
+    const { error } = await admin.from("adp_security_events").insert({
+      category: "auth", event_type: event, status, actor_id: actorId,
+      actor_email: null, description,
+      detail: { ...detail, channel: "api-gateway", source: "server_verified" },
+      ip_address: clientIp(req).slice(0, 100),
+      user_agent: (req.headers.get("user-agent") ?? "").slice(0, 400),
     });
+    if (error) console.error("audit_write_failed", event, error.code);
   } catch {
-    /* auditing must never break the request */
+    console.error("audit_write_failed", event);
   }
 }
 
@@ -114,8 +114,11 @@ async function handle(req: Request, path: string, requestId: string): Promise<Re
   let body: Json = {};
   if (req.method === "POST") {
     try {
-      body = (await req.json()) as Json;
-    } catch {
+      const raw = await readJsonObject(req);
+      if (!raw) return fail("invalid_json", "Request body must be a JSON object", requestId, 400);
+      body = raw;
+    } catch (e) {
+      if (e instanceof RangeError) return fail("payload_too_large", "Request body too large", requestId, 413);
       return fail("invalid_json", "Request body must be valid JSON", requestId, 400);
     }
   }
@@ -143,11 +146,12 @@ async function handle(req: Request, path: string, requestId: string): Promise<Re
         options: { shouldCreateUser: false, emailRedirectTo: authRedirectFor("otp", body.redirect_to) },
       });
       if (error) {
-        await audit("otp_requested", "failure", email, error.message, req);
-        return fail("otp_send_failed", "Could not send the code", requestId, error.status === 429 ? 429 : 400);
+        await audit("otp_requested", "failure", email, "Provider did not accept code request", req);
+        if (error.status === 429) return fail("rate_limited", "Try again later", requestId, 429);
+        return ok({ accepted: true, sent: true, email }, requestId);
       }
       await audit("otp_requested", "success", email, "OTP requested via API gateway", req);
-      return ok({ sent: true, email }, requestId);
+      return ok({ accepted: true, sent: true, email }, requestId);
     }
 
     case "POST /v1/auth/otp/verify": {
@@ -162,10 +166,10 @@ async function handle(req: Request, path: string, requestId: string): Promise<Re
       const { data, error } = await anon.auth.verifyOtp({ email, token, type: "email" });
       if (error || !data.session) {
         await audit("otp_verified", "failure", email, "Invalid one-time code", req);
-        return fail("otp_invalid", error?.message ?? "Invalid or expired code", requestId, 401);
+        return fail("otp_invalid", "Invalid or expired code", requestId, 401);
       }
-      await audit("otp_verified", "success", email, "OTP verified via API gateway", req);
-      await audit("login", "success", email, "Signed in with one-time code", req);
+      await audit("otp_verified", "success", email, "OTP verified via API gateway", req, {}, data.user?.id ?? null);
+      await audit("login", "success", email, "Signed in with one-time code", req, {}, data.user?.id ?? null);
       return ok(
         {
           session: {
@@ -215,10 +219,10 @@ async function handle(req: Request, path: string, requestId: string): Promise<Re
         return fail("rate_limited", "Too many reset requests", requestId, 429);
 
       const anon = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false } });
-      await anon.auth.resetPasswordForEmail(email, {
+      const {error:resetError} = await anon.auth.resetPasswordForEmail(email, {
         redirectTo: authRedirectFor("passwordReset", body.redirect_to),
       });
-      await audit("password_reset", "success", email, "Password reset link requested", req);
+      await audit("password_reset", resetError ? "failure" : "success", email, resetError ? "Provider did not accept reset request" : "Password reset request accepted", req);
       // Always success — never reveal whether the account exists.
       return ok({ sent: true }, requestId);
     }
@@ -231,6 +235,7 @@ async function handle(req: Request, path: string, requestId: string): Promise<Re
         rolesOf(user.id),
         admin.from("adp_profiles").select("*").eq("id", user.id).maybeSingle(),
       ]);
+      if (profile.error) return fail("profile_unavailable", "Could not load profile", requestId, 503);
       return ok(
         {
           user: { id: user.id, email: user.email, created_at: user.created_at },
@@ -249,7 +254,7 @@ async function handle(req: Request, path: string, requestId: string): Promise<Re
       const scope = body.scope === "global" ? "global" : "local";
       const { error: logoutError } = await admin.auth.admin.signOut(token, scope);
       if (logoutError) return fail("logout_failed", "Could not revoke session", requestId, 503);
-      await audit("logout", "success", user.email ?? null, `Signed out (${scope})`, req);
+      await audit("logout", "success", user.email ?? null, `Signed out (${scope})`, req, {}, user.id);
       return ok({ signed_out: true, scope }, requestId);
     }
 
@@ -258,7 +263,8 @@ async function handle(req: Request, path: string, requestId: string): Promise<Re
       const { user } = await requireUser(req);
       if (!user) return fail("unauthorized", "A valid bearer token is required", requestId, 401);
       const roles = await rolesOf(user.id);
-      const { data } = await admin.from("sso_apps").select("*").order("sort_order", { ascending: true });
+      const { data, error } = await admin.from("sso_apps").select("*").order("sort_order", { ascending: true });
+      if (error) return fail("registry_unavailable", "Could not load applications", requestId, 503);
       const apps = (data ?? []).filter((a) => canAccess(a, roles)).map((a) => ({
         slug: a.slug,
         name_ar: a.name_ar,
@@ -305,6 +311,11 @@ async function handle(req: Request, path: string, requestId: string): Promise<Re
       const roles = await rolesOf(user.id);
       if (!roles.includes("platform_owner") || verifiedSessionAal(token) !== "aal2")
         return fail("forbidden", "Verified platform owner required", requestId, 403);
+      const sessionId = verifiedSessionId(token);
+      if (!sessionId) return fail("forbidden", "Verified platform owner required", requestId, 403);
+      const {data:active,error:activeError}=await admin.rpc("az_auth_portal_session_active",{p_user:user.id,p_session:sessionId});
+      if(activeError) return fail("session_unavailable","Session verification unavailable",requestId,503);
+      if(active!==true) return fail("forbidden","Verified platform owner required",requestId,403);
       if (req.method === "GET") {
         const { data, error } = await admin.from("app_secrets").select("id,key,created_at,updated_at").neq("key", "AGENT_FIX_DONE").order("created_at", { ascending: false });
         if (error) return fail("secret_store_unavailable", "Could not list secret metadata", requestId, 503);
@@ -324,7 +335,7 @@ async function handle(req: Request, path: string, requestId: string): Promise<Re
         const { error } = await admin.from("app_secrets").delete().eq("key", key);
         if (error) return fail("secret_store_unavailable", "Secret could not be deleted", requestId, 503);
       } else return fail("invalid_operation", "Invalid operation", requestId, 400);
-      await audit("secret_metadata_changed", "success", user.email ?? null, "Owner changed a secret", req, { key, operation: body.operation });
+      await audit("secret_metadata_changed", "success", user.email ?? null, "Owner changed a secret", req, { key, operation: body.operation }, user.id);
       return ok({ changed: true }, requestId);
     }
 
@@ -336,7 +347,8 @@ async function handle(req: Request, path: string, requestId: string): Promise<Re
       if (!slug || slug.length > 64) return fail("invalid_slug", "An app slug is required", requestId, 400);
 
       const roles = await rolesOf(user.id);
-      const { data: app } = await admin.from("sso_apps").select("*").eq("slug", slug).maybeSingle();
+      const { data: app, error: appError } = await admin.from("sso_apps").select("*").eq("slug", slug).maybeSingle();
+      if (appError) return fail("registry_unavailable", "Could not load application", requestId, 503);
       if (!app || !canAccess(app, roles)) {
         if (app) {
           await audit("provider_used", "failure", user.email ?? null, "SSO application unavailable", req, { slug });
@@ -361,11 +373,18 @@ async function handle(req: Request, path: string, requestId: string): Promise<Re
       if (!user) return fail("unauthorized", "A valid bearer token is required", requestId, 401);
       const roles = await rolesOf(user.id);
       const isAdmin = roles.includes("platform_owner") || roles.includes("platform_admin");
-      const limit = Math.min(Number(url.searchParams.get("limit") ?? 50) || 50, 200);
+      const limit = Math.max(1, Math.min(Math.trunc(Number(url.searchParams.get("limit") ?? 50)) || 50, 200));
       let q = admin.from("adp_security_events").select("*").eq("category", "auth");
       if (isAdmin && verifiedSessionAal(token) !== "aal2") return fail("mfa_required", "Verified MFA session required", requestId, 403);
-      if (!isAdmin) q = q.eq("actor_id", user.id);
-      const { data } = await q.order("created_at", { ascending: false }).limit(limit);
+      if (isAdmin) {
+        const sessionId=verifiedSessionId(token);
+        if(!sessionId) return fail("forbidden","Verified session required",requestId,403);
+        const {data:active,error}=await admin.rpc("az_auth_portal_session_active",{p_user:user.id,p_session:sessionId});
+        if(error) return fail("session_unavailable","Session verification unavailable",requestId,503);
+        if(active!==true) return fail("forbidden","Verified session required",requestId,403);
+      } else q = q.eq("actor_id", user.id);
+      const { data, error } = await q.order("created_at", { ascending: false }).limit(limit);
+      if(error) return fail("audit_unavailable","Could not load activity",requestId,503);
       return ok({ events: data ?? [], scope: isAdmin ? "all" : "self" }, requestId);
     }
 
@@ -413,7 +432,7 @@ Deno.serve(async (req) => {
   try {
     return await handle(req, path.startsWith("/") ? path : `/${path}`, requestId);
   } catch (e) {
-    console.error("gateway_error", requestId, e);
+    console.error("gateway_error", requestId, e instanceof Error ? e.name : "unknown");
     return fail("internal_error", "An unexpected error occurred", requestId, 500);
   }
 });

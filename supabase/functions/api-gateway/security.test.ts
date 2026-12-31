@@ -36,3 +36,13 @@ Deno.test("security audit identity never stores an email address", () => {
   assertEquals(auditActorEmail("person@example.com"), null);
   assertEquals(auditActorEmail(null), null);
 });
+import { readJsonObject } from "../_shared/request-json.ts";
+Deno.test("request parser rejects scalar and oversized JSON", async () => {
+  const req = (body: string) => new Request("https://example.invalid", {method:"POST",body});
+  assertEquals(await readJsonObject(req('{"a":1}')), {a:1});
+  assertEquals(await readJsonObject(req("null")), null);
+  assertEquals(await readJsonObject(req("[]")), null);
+  let rejected=false;
+  try { await readJsonObject(req('{"a":"oversized"}'),8); } catch(e) { rejected=e instanceof RangeError; }
+  assertEquals(rejected,true);
+});

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes, Navigate, useLocation } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
@@ -5,36 +6,44 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { LanguageProvider } from "@/contexts/LanguageContext";
-import AzaBotWidget from "@/components/AzaBot/AzaBotWidget";
-import Index from "./pages/Index.tsx";
-import SignupPage from "./pages/SignupPage.tsx";
-import AuthLoginPage from "./pages/auth/AuthLoginPage.tsx";
-import CheckEmailPage from "./pages/auth/CheckEmailPage.tsx";
-import MfaPage from "./pages/auth/MfaPage";
-import VerifyPage from "./pages/auth/VerifyPage.tsx";
-import SuccessPage from "./pages/auth/SuccessPage.tsx";
-import OAuthConsentPage from "./pages/auth/OAuthConsentPage.tsx";
-import SettingsPage from "./pages/auth/SettingsPage.tsx";
-import ProfileLayout from "./pages/profile/ProfileLayout";
-import { ProfileOverview, PersonalDetails, Security, AuthMethods, Sessions, ActivityLog, Preferences, Privacy, AccountSettings } from "./pages/profile/ProfilePages";
-import ForgotPasswordPage from "./pages/auth/ForgotPasswordPage.tsx";
-import ResetPasswordPage from "./pages/auth/ResetPasswordPage.tsx";
-import DashboardPage from "./pages/DashboardPage.tsx";
-import AdminLayout from "./pages/admin/AdminLayout.tsx";
-import OperationsPage from "./pages/admin/OperationsPage";
-import AdminOverviewPage from "./pages/admin/AdminOverviewPage.tsx";
-import AuthAdminPage from "./pages/admin/AuthAdminPage.tsx";
-import AuthHealthPage from "./pages/admin/AuthHealthPage.tsx";
-import WebhooksAdminPage from "./pages/admin/WebhooksAdminPage.tsx";
-import AppsAdminPage from "./pages/admin/AppsAdminPage.tsx";
-import IntegrationGuidePage from "./pages/admin/IntegrationGuidePage.tsx";
-import AuditAdminPage from "./pages/admin/AuditAdminPage.tsx";
-import ApiGatewayPage from "./pages/admin/ApiGatewayPage.tsx";
-import DatabasePage from "./pages/admin/DatabasePage.tsx";
-import TokensAdminPage from "./pages/admin/TokensAdminPage.tsx";
-import UsersAdminPage from "./pages/admin/UsersAdminPage.tsx";
-import PortalRefreshPage from "./pages/portal/RefreshPage.tsx";
-import NotFound from "./pages/NotFound.tsx";
+const AzaBotWidget = lazy(() => import("@/components/AzaBot/AzaBotWidget"));
+const Index = lazy(() => import("./pages/Index.tsx"));
+const SignupPage = lazy(() => import("./pages/SignupPage.tsx"));
+const AuthLoginPage = lazy(() => import("./pages/auth/AuthLoginPage.tsx"));
+const CheckEmailPage = lazy(() => import("./pages/auth/CheckEmailPage.tsx"));
+const MfaPage = lazy(() => import("./pages/auth/MfaPage"));
+const VerifyPage = lazy(() => import("./pages/auth/VerifyPage.tsx"));
+const SuccessPage = lazy(() => import("./pages/auth/SuccessPage.tsx"));
+const OAuthConsentPage = lazy(() => import("./pages/auth/OAuthConsentPage.tsx"));
+const SettingsPage = lazy(() => import("./pages/auth/SettingsPage.tsx"));
+const ProfileLayout = lazy(() => import("./pages/profile/ProfileLayout"));
+const ProfileOverview = lazy(() => import("./pages/profile/ProfilePages").then(m => ({ default: m.ProfileOverview })));
+const PersonalDetails = lazy(() => import("./pages/profile/ProfilePages").then(m => ({ default: m.PersonalDetails })));
+const Security = lazy(() => import("./pages/profile/ProfilePages").then(m => ({ default: m.Security })));
+const AuthMethods = lazy(() => import("./pages/profile/ProfilePages").then(m => ({ default: m.AuthMethods })));
+const Sessions = lazy(() => import("./pages/profile/ProfilePages").then(m => ({ default: m.Sessions })));
+const ActivityLog = lazy(() => import("./pages/profile/ProfilePages").then(m => ({ default: m.ActivityLog })));
+const Preferences = lazy(() => import("./pages/profile/ProfilePages").then(m => ({ default: m.Preferences })));
+const Privacy = lazy(() => import("./pages/profile/ProfilePages").then(m => ({ default: m.Privacy })));
+const AccountSettings = lazy(() => import("./pages/profile/ProfilePages").then(m => ({ default: m.AccountSettings })));
+const ForgotPasswordPage = lazy(() => import("./pages/auth/ForgotPasswordPage.tsx"));
+const ResetPasswordPage = lazy(() => import("./pages/auth/ResetPasswordPage.tsx"));
+const DashboardPage = lazy(() => import("./pages/DashboardPage.tsx"));
+const AdminLayout = lazy(() => import("./pages/admin/AdminLayout.tsx"));
+const OperationsPage = lazy(() => import("./pages/admin/OperationsPage"));
+const AdminOverviewPage = lazy(() => import("./pages/admin/AdminOverviewPage.tsx"));
+const AuthAdminPage = lazy(() => import("./pages/admin/AuthAdminPage.tsx"));
+const AuthHealthPage = lazy(() => import("./pages/admin/AuthHealthPage.tsx"));
+const WebhooksAdminPage = lazy(() => import("./pages/admin/WebhooksAdminPage.tsx"));
+const AppsAdminPage = lazy(() => import("./pages/admin/AppsAdminPage.tsx"));
+const IntegrationGuidePage = lazy(() => import("./pages/admin/IntegrationGuidePage.tsx"));
+const AuditAdminPage = lazy(() => import("./pages/admin/AuditAdminPage.tsx"));
+const ApiGatewayPage = lazy(() => import("./pages/admin/ApiGatewayPage.tsx"));
+const DatabasePage = lazy(() => import("./pages/admin/DatabasePage.tsx"));
+const TokensAdminPage = lazy(() => import("./pages/admin/TokensAdminPage.tsx"));
+const UsersAdminPage = lazy(() => import("./pages/admin/UsersAdminPage.tsx"));
+const PortalRefreshPage = lazy(() => import("./pages/portal/RefreshPage.tsx"));
+const NotFound = lazy(() => import("./pages/NotFound.tsx"));
 
 const queryClient = new QueryClient();
 
@@ -51,6 +60,7 @@ const App = () => (
           <Toaster />
           <Sonner />
           <BrowserRouter>
+            <Suspense fallback={<main className="min-h-screen grid place-items-center" role="status">AZ-Auth · جاري التحميل…</main>}>
             <Routes>
               <Route path="/" element={<Index />} />
               <Route path="/login" element={<LegacyLogin />} />
@@ -98,7 +108,8 @@ const App = () => (
               {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
               <Route path="*" element={<NotFound />} />
             </Routes>
-            <AzaBotWidget />
+            </Suspense>
+            <Suspense fallback={null}><AzaBotWidget /></Suspense>
           </BrowserRouter>
         </TooltipProvider>
       </LanguageProvider>

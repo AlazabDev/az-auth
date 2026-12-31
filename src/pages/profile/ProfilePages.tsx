@@ -10,7 +10,7 @@ import { useTheme } from "@/contexts/ThemeContext";
 import { useAccount } from "./account-context";
 import { cleanProfile, currentUser, extractPreferences, readProfile, saveDetails, savePreferences, uploadAvatar, removeAvatar, safeAvatarUrl } from "@/lib/profile";
 import { supabase } from "@/integrations/supabase/client";
-import { fetchMyAuthAudit, logAuthEvent, type AuthAuditRow } from "@/lib/audit";
+import { fetchMyAuthAudit, type AuthAuditRow } from "@/lib/audit";
 import { hasVerifiedMfa } from "@/lib/mfa";
 import { VerifiedPhone } from "@/components/VerifiedPhone";
 import { AppAccessSessions } from "@/components/AppAccessSessions";
@@ -48,16 +48,57 @@ export function AuthMethods(){
  return <><Heading title={tr("طرق المصادقة","Sign-in methods")} description={tr("معلومات الدخول الموثقة والهويات المرتبطة بالحساب.","Verified contacts and linked identities.")}/><Panel title={tr("البريد الإلكتروني","Email")}><Info label={tr("البريد الحالي","Current email")} value={user.email} ltr/><p className="text-sm">{user.email_confirmed_at?tr("البريد مؤكد","Email confirmed"):tr("لم يتم تأكيد البريد","Email not confirmed")}</p>{aal==="aal2"?<form onSubmit={e=>{e.preventDefault();void changeEmail();}} className="space-y-3"><Label htmlFor="new-email">{tr("البريد الجديد","New email")}</Label><Input id="new-email" type="email" dir="ltr" required value={email} onChange={e=>setEmail(e.target.value)} disabled={busy}/><Button type="submit" disabled={busy||!email.trim()||email.trim()===user.email}>{tr("طلب تغيير البريد","Request email change")}</Button></form>:<Button asChild variant="outline"><Link to="/auth/mfa?return=profile">{tr("تحقق ثنائيًا لتغيير البريد","Verify MFA to change email")}</Link></Button>}</Panel><VerifiedPhone user={user} aal={aal} ar={ar} onVerified={setUser}/><Panel title={tr("الهويات المرتبطة","Linked identities")}>{user.identities?.length?user.identities.map(i=><div key={i.id} className="flex gap-3 items-center border-t pt-3"><Fingerprint className="w-4 h-4"/><span className="capitalize font-medium">{i.provider}</span><span className="ms-auto text-xs text-muted-foreground">{date(i.last_sign_in_at,ar)}</span></div>):<p>{tr("لا توجد هويات معروضة","No identities returned")}</p>}</Panel></>;
 }
 export function Sessions(){
- const {user,aal}=useAccount();const {ar,tr}=useCopy();const [busy,setBusy]=useState(false);const [confirm,setConfirm]=useState<"others"|"global"|null>(null);
- async function revoke(){if(!confirm)return;setBusy(true);try{await currentUser(user.id);const {error}=await supabase.auth.signOut({scope:confirm});if(error)throw error;if(confirm==="others")await logAuthEvent({event:"session_revoked",email:user.email,description:"Signed out other devices"});toast.success(tr("تم إرسال أمر إنهاء الجلسات","Session sign-out succeeded"));}catch{toast.error(tr("تعذر إنهاء الجلسات","Could not sign out sessions"));}finally{setBusy(false);setConfirm(null);}}
- return <><Heading title={tr("الجلسات والأجهزة","Sessions and devices")} description={tr("إدارة الجلسة الحالية ورموز التطبيقات.","Manage your current session and application tokens.")}/><Panel title={tr("الجلسة الحالية","Current session")}><Info label={tr("المتصفح الحالي","Current browser")} value={navigator.userAgent} ltr/><p className="text-sm text-muted-foreground">{tr("هذه ليست قائمة بجميع الأجهزة؛ يمكن إنهاء الجلسات الأخرى أو كلها عبر Supabase.","This is not a complete device inventory; Supabase can sign out other sessions or all sessions.")}</p><div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={()=>setConfirm("others")}>{tr("إنهاء الجلسات الأخرى","Sign out other sessions")}</Button><Button variant="destructive" disabled={busy} onClick={()=>setConfirm("global")}>{tr("إنهاء جميع الجلسات","Sign out everywhere")}</Button></div>{confirm&&<div role="alert" className="border rounded-xl p-3 space-y-3"><p>{confirm==="global"?tr("ستخرج من جميع الأجهزة، هل تؤكد؟","Sign out all devices, including this one?"):tr("هل تؤكد إنهاء الجلسات الأخرى؟","Sign out other sessions?")}</p><Button disabled={busy} onClick={()=>void revoke()}>{tr("تأكيد","Confirm")}</Button><Button variant="ghost" disabled={busy} onClick={()=>setConfirm(null)}>{tr("إلغاء","Cancel")}</Button></div>}</Panel>{aal==="aal2"?<AppAccessSessions ar={ar}/>:<Panel title={tr("رموز التطبيقات","Application tokens")}><Button asChild><Link to="/auth/mfa?return=profile">{tr("تحقق ثنائيًا لعرض الرموز","Verify MFA to view tokens")}</Link></Button></Panel>}</>;
+ const {user,aal}=useAccount(); const {ar,tr}=useCopy();
+ type Session = {id:string;created_at:string;updated_at:string|null;user_agent:string|null;assurance:string|null;current_device:boolean};
+ const [sessions,setSessions]=useState<Session[]>([]);
+ const [state,setState]=useState<"loading"|"ready"|"error">("loading");
+ const [busy,setBusy]=useState(false);
+ const [confirm,setConfirm]=useState<"others"|"global"|Session|null>(null);
+ const load=useCallback(async()=>{
+   if(aal!=="aal2")return;
+   setState("loading");
+   const {data,error}=await supabase.rpc("az_auth_my_sessions");
+   if(error){setSessions([]);setState("error");return;}
+   setSessions(data??[]);setState("ready");
+ },[aal]);
+ useEffect(()=>{void load();},[load,user.id]);
+ async function revoke(){
+   if(!confirm)return;setBusy(true);
+   try {
+     await currentUser(user.id);
+     if(typeof confirm==="string"){
+       const {error}=await supabase.auth.signOut({scope:confirm});if(error)throw error;
+     } else {
+       const {data,error}=await supabase.rpc("az_auth_revoke_session",{p_session:confirm.id});
+       if(error||data!==true)throw Error("session_revoke_failed");
+     }
+     toast.success(tr("تم إنهاء الجلسة","Session revoked"));
+     if(confirm!=="global")await load();
+   }catch{toast.error(tr("تعذر إنهاء الجلسة","Could not revoke session"));}
+   finally{setBusy(false);setConfirm(null);}
+ }
+ return <>
+   <Heading title={tr("الجلسات والأجهزة","Sessions and devices")} description={tr("إدارة الجلسات المركزية ورموز التطبيقات.","Manage central sessions and application tokens.")}/>
+   <Panel title={tr("الجلسات المركزية","Central sessions")}>
+     {aal!=="aal2"?<Button asChild><Link to="/auth/mfa?return=profile">{tr("تحقق ثنائيًا لعرض الجلسات","Verify MFA to view sessions")}</Link></Button>:<>
+       {state==="loading"?<p role="status">{tr("تحميل الجلسات…","Loading sessions…")}</p>:state==="error"?<div role="alert"><p>{tr("تعذر تحميل الجلسات","Could not load sessions")}</p><Button variant="outline" onClick={()=>void load()}>{tr("إعادة المحاولة","Retry")}</Button></div>:sessions.length===0?<p>{tr("لا توجد جلسات متاحة","No sessions available")}</p>:sessions.map(session=><div className="flex flex-wrap gap-3 items-center border-b pb-3" key={session.id}>
+         <Monitor className="w-5 h-5 shrink-0"/><div className="flex-1 min-w-0"><p className="text-sm font-semibold">{session.current_device?tr("هذا الجهاز","This device"):tr("جهاز آخر","Other device")}</p><p className="text-xs break-words text-muted-foreground" dir="ltr">{session.user_agent||"—"}</p><p className="text-xs">{tr("آخر تحديث","Last updated")}: {date(session.updated_at,ar)}</p></div>
+         {!session.current_device&&<Button disabled={busy} variant="outline" onClick={()=>setConfirm(session)}>{tr("إنهاء","Revoke")}</Button>}
+       </div>)}
+       <p className="text-xs text-muted-foreground">{tr("إنهاء الجلسة يمنع تجديدها؛ قد تبقى رموز الدخول الأصلية صالحة حتى انتهاء مدتها.","Revocation prevents refresh; existing native access tokens may remain valid until expiry.")}</p>
+     </>}
+     <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={()=>setConfirm("others")}>{tr("إنهاء الجلسات الأخرى","Sign out other sessions")}</Button><Button variant="destructive" disabled={busy} onClick={()=>setConfirm("global")}>{tr("إنهاء جميع الجلسات","Sign out everywhere")}</Button></div>
+     {confirm&&<div role="alert" className="border rounded-xl p-3 space-y-3"><p>{confirm==="global"?tr("ستخرج من جميع الأجهزة، هل تؤكد؟","Sign out all devices?"):tr("هل تؤكد إنهاء الجلسة المحددة؟","Confirm session revocation?")}</p><Button disabled={busy} onClick={()=>void revoke()}>{tr("تأكيد","Confirm")}</Button><Button disabled={busy} variant="ghost" onClick={()=>setConfirm(null)}>{tr("إلغاء","Cancel")}</Button></div>}
+   </Panel>
+   {aal==="aal2"?<AppAccessSessions ar={ar}/>:<Panel title={tr("رموز التطبيقات","Application tokens")}><Button asChild><Link to="/auth/mfa?return=profile">{tr("تحقق ثنائيًا لعرض الرموز","Verify MFA to view tokens")}</Link></Button></Panel>}
+ </>;
 }
 export function ActivityLog(){
  const {user}=useAccount();const {ar,tr}=useCopy();const [events,setEvents]=useState<AuthAuditRow[]>([]);const [state,setState]=useState<"loading"|"ready"|"error">("loading");const [search,setSearch]=useState("");
  const load=useCallback(async()=>{setState("loading");try{setEvents(await fetchMyAuthAudit(user.id,100));setState("ready");}catch{setEvents([]);setState("error");}},[user.id]);
  useEffect(()=>{void load();},[load]);
  const filtered=events.filter(e=>e.event_type.toLowerCase().includes(search.toLowerCase())||e.status.toLowerCase().includes(search.toLowerCase()));
- return <><Heading title={tr("سجل النشاط","Activity log")} description={tr("آخر 100 حدث مصادقة متاح لحسابك.","Latest 100 available authentication events for your account.")}/><Panel title={tr("الأحداث","Events")}><div className="flex gap-2"><Input aria-label={tr("بحث","Search")} placeholder={tr("بحث بنوع الحدث أو الحالة","Search event or status")} value={search} onChange={e=>setSearch(e.target.value)}/><Button variant="outline" disabled={state==="loading"} onClick={()=>void load()}>{tr("تحديث","Refresh")}</Button></div>{state==="loading"?<p role="status">{tr("جارٍ التحميل","Loading")}</p>:state==="error"?<p role="alert">{tr("تعذر تحميل السجل","Unable to load activity")}</p>:filtered.length===0?<p>{tr("لا توجد أحداث مطابقة","No matching events")}</p>:<ul className="divide-y">{filtered.map(e=><li key={e.id} className="py-3 flex flex-wrap items-center gap-3"><span className="font-medium text-sm">{e.event_type.replace(/_/g," ")}</span><span className={"text-xs "+(e.status==="success"?"text-emerald-600":e.status==="failure"?"text-destructive":"text-muted-foreground")}>{e.status}</span><time className="ms-auto text-xs text-muted-foreground">{date(e.created_at,ar)}</time></li>)}</ul>}</Panel></>;
+ return <><Heading title={tr("سجل النشاط","Activity log")} description={tr("آخر 100 حدث مصادقة متاح لحسابك. الأحداث المبلّغ عنها من الجهاز ليست إثباتًا مستقلاً.","Latest 100 available authentication events for your account. Client-reported activity is not independent verification.")}/><Panel title={tr("الأحداث","Events")}><div className="flex gap-2"><Input aria-label={tr("بحث","Search")} placeholder={tr("بحث بنوع الحدث أو الحالة","Search event or status")} value={search} onChange={e=>setSearch(e.target.value)}/><Button variant="outline" disabled={state==="loading"} onClick={()=>void load()}>{tr("تحديث","Refresh")}</Button></div>{state==="loading"?<p role="status">{tr("جارٍ التحميل","Loading")}</p>:state==="error"?<p role="alert">{tr("تعذر تحميل السجل","Unable to load activity")}</p>:filtered.length===0?<p>{tr("لا توجد أحداث مطابقة","No matching events")}</p>:<ul className="divide-y">{filtered.map(e=><li key={e.id} className="py-3 flex flex-wrap items-center gap-3"><span className="font-medium text-sm">{e.event_type.replace(/_/g," ")}</span><span className={"text-xs "+(e.status==="success"?"text-emerald-600":e.status==="failure"?"text-destructive":"text-muted-foreground")}>{e.status}</span><time className="ms-auto text-xs text-muted-foreground">{date(e.created_at,ar)}</time></li>)}</ul>}</Panel></>;
 }
 export function Preferences(){
  const {user,profile,profileError,setProfile}=useAccount();const {lang,toggleLang}=useLanguage();const {theme,toggleTheme}=useTheme();const {tr}=useCopy();const p=extractPreferences(profile?.preferences);

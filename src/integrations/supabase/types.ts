@@ -5261,6 +5261,18 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      az_auth_report_activity: {
+        Args: { p_event: string; p_status: string }
+        Returns: boolean
+      }
+      az_auth_my_sessions: {
+        Args: Record<PropertyKey, never>
+        Returns: { id: string; created_at: string; updated_at: string | null; user_agent: string | null; assurance: string | null; current_device: boolean }[]
+      }
+      az_auth_revoke_session: {
+        Args: { p_session: string }
+        Returns: boolean
+      }
       az_auth_list_apps: {
         Args: Record<PropertyKey, never>
         Returns: Database["public"]["Tables"]["sso_apps"]["Row"][]
